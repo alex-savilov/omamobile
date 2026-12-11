@@ -20,13 +20,15 @@ tools/phone-install-package packages/lpac
 - **Drivers built:** the `stdio` APDU driver (what `omamobile-esim` talks to)
   and the `curl` HTTP driver (the SM-DP+ over HTTPS). PC/SC, AT, QMI and MBIM
   are left out: the phone has none of those modems or readers.
-- **cJSON:** lpac builds the cJSON fork its CMakeLists pins; it is a second,
-  checksummed source here, linked in statically, so the build needs no
-  network. Its headers and static library are not installed (they would clash
-  with `extra/cjson`); its MIT notice is, as `cJSON-LICENSE`.
+- **cJSON:** Arch's own `cjson` (`-DUSE_SYSTEM_DEPS=ON`). The cJSON fork
+  lpac fetches otherwise differs only in its CMake files
+  (DaveGamble/cJSON#949, #955); lpac's stdio driver works with Arch's.
+- **Opt-in:** `tools/build-packages` builds it only when named
+  (`NAMED_ONLY`), so it is not in the nightly repository; build it yourself to
+  use `omamobile-esim`.
 - **Licences:** the `lpac` program and its drivers are AGPL-3.0-only;
   `libeuicc` is LGPL-2.1-only (upstream also offers it under a commercial
   licence, not used here); `utils/lpac/list.h` is GPL-2.0-only;
-  `euicc/sha256.c` is CC0-1.0; cJSON is MIT.
+  `euicc/sha256.c` is CC0-1.0; `cjson-ext` and the build files are MIT.
 - Run lpac through `omamobile-esim`, not by itself: without the bridge it has
   no way to reach the eUICC.
