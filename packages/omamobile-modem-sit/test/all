@@ -35,6 +35,7 @@ for f in usr/bin/omamobile-sitd usr/bin/omamobile-sit usr/bin/omamobile-sit-data
          usr/share/polkit-1/actions/org.omamobile.modem-sit.policy \
          usr/share/polkit-1/rules.d/50-omamobile-sit-data.rules \
          usr/share/omamobile/modem-sit/apn-overrides.conf \
+         usr/share/omamobile/modem-sit/gsma-ci.pem \
          usr/share/licenses/omamobile-modem-sit/LICENSE \
          usr/lib/systemd/system-sleep/omamobile-modem-sit; do
   [[ -e $stage/$f ]] || fail "staged $f"

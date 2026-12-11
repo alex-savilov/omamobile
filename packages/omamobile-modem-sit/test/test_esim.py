@@ -329,6 +329,79 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(out[-1]['payload']['data'], ['BF2D02A0009000', 'n'])
         self.assertEqual(sent, [0x0200, 0x020d, 0x020f, 0x020e])
 
+    def test_delete_and_purge_need_a_terminal_yes(self):
+        for args in (('profile', 'delete', '8900000000000000000F'), ('chip', 'purge', 'yes')):
+            r, sent = self.run_command(*args)
+            self.assertEqual(r.returncode, 1, args)
+            self.assertIn('not confirmed', r.stderr)
+            self.assertEqual(r.stdout, '')
+            self.assertEqual(sent, [], 'lpac never started, the modem was not asked')
+
+
+class GuardTests(unittest.TestCase):
+    """The parts of bin/omamobile-esim that keep lpac in its place."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.machinery
+        import importlib.util
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'bin', 'omamobile-esim')
+        loader = importlib.machinery.SourceFileLoader('omamobile_esim_cli', path)
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        cls.cli = importlib.util.module_from_spec(spec)
+        loader.exec_module(cls.cli)
+
+    def test_tls_checks_are_always_on_against_the_gsma_ci(self):
+        store = self.cli.trust_store()
+        self.assertTrue(store and store.endswith('gsma-ci.pem'))
+        with open(store) as f:
+            self.assertEqual(f.read().count('BEGIN CERTIFICATE'), 1)
+        env = self.cli.lpac_env({'LPAC_HTTP_SSL_VERIFY': '0', 'LPAC_HTTP': 'other',
+                                 'LPAC_APDU': 'pcsc', 'LPAC_HTTP_TRUST_STORE': '/tmp/x.pem'}, store)
+        self.assertEqual((env['LPAC_APDU'], env['LPAC_HTTP'], env['LPAC_HTTP_SSL_VERIFY'],
+                          env['LPAC_HTTP_TRUST_STORE']), ('stdio', 'curl', '1', store))
+
+    def test_lpac_drops_root(self):
+        drop = self.cli.DROP
+        self.assertEqual(drop[0], '/usr/bin/setpriv')
+        for flag in ('--reuid=nobody', '--regid=nobody', '--clear-groups', '--no-new-privs',
+                     '--inh-caps=-all', '--bounding-set=-all'):
+            self.assertIn(flag, drop)
+        self.assertEqual(drop[-1], '--')
+        self.assertEqual(self.cli.LPAC, '/usr/bin/lpac')
+
+    def test_a_terminal_answer_is_read(self):
+        import pty
+        for typed, want in ((b'yes\n', (True, 'y')), (b'no\n', (False, 'n')), (b'y\n', (False, 'y'))):
+            pid, fd = pty.fork()
+            if pid == 0:
+                ok = self.cli.confirm('Delete?')
+                preview = self.cli.ask_preview()
+                os.write(1, ('\nRESULT %s %s\n' % (ok, preview)).encode())
+                os._exit(0)
+            out = b''
+            try:
+                while b'RESULT' not in out:
+                    chunk = os.read(fd, 1024)
+                    if not chunk:
+                        break
+                    out += chunk
+                    if out.endswith(b'go on: ') or out.endswith(b'[y/N] '):
+                        os.write(fd, typed)
+            except OSError:
+                pass
+            os.waitpid(pid, 0)
+            os.close(fd)
+            self.assertIn(('RESULT %s %s' % want).encode(), out, typed)
+
+    def test_only_removals_ask(self):
+        d = self.cli.destructive
+        self.assertTrue(d(['profile', 'delete', 'x']))
+        self.assertTrue(d(['chip', 'purge', 'yes']))
+        for args in (['profile', 'delete'], ['chip', 'purge'], ['chip', 'purge', 'no'],
+                     ['profile', 'list'], ['profile', 'disable', 'x', '1'], ['chip', 'info']):
+            self.assertIsNone(d(args), args)
+
 
 if __name__ == '__main__':
     unittest.main()

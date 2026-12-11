@@ -40,6 +40,16 @@ stopped (it had failed its SIM wait):
     SM-DP+ and removed. The chip ended empty.
 - **Not tried yet:** sitd on the enabled profile (needs the slot mapping,
   #1207); a profile with service; a channel number above 3.
+- **2026-12-11, after review:** lpac (now built against Arch's `cjson`) runs
+  as `nobody` with no capabilities (`setpriv`), and checks the SM-DP+'s TLS
+  certificate and host name. `rsp.truphone.com` presents a certificate under
+  "GSM Association - RSP2 Root CI1", which the system's trust store doesn't
+  have (curl: unable to get local issuer certificate); against that one CI
+  (`share/gsma-ci.pem`, the only CI key the chip lists) it verifies. The same
+  test profile downloaded with the checks on, was deleted through the new
+  terminal confirmation, and its notices were sent; the chip ended empty.
+  The preview and delete prompts had never worked on a terminal: Python's
+  `open('/dev/tty', 'r+')` needs a seekable file, so they read as "no".
 
 ## 2026-11-25: the 2026.11.24 test install
 
