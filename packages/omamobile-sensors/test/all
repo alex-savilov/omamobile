@@ -67,7 +67,7 @@ assert b.drm_panel_hz(on) == 120 and b.drm_panel_hz(off) is None and b.drm_panel
 assert b.drm_panel_hz(dpms) is None                  # mode kept, but not active
 os.environ.pop('OMAMOBILE_PANEL_HZ', None)
 open(st, 'w').write(on)
-assert b.panel_refresh_hz() == 60                     # unset: 60, as before (the 7 Pro)
+assert b.panel_refresh_hz() == 60                     # unset: 60, as before
 os.environ['OMAMOBILE_PANEL_HZ'] = '90'
 assert b.panel_refresh_hz() == 90
 os.environ['OMAMOBILE_PANEL_HZ'] = 'drm'
