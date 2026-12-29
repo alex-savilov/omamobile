@@ -3283,11 +3283,11 @@ tools/aoc-stage --watchdog c4a && tools/aoc-stage --watchdog c4b
 
 ---
 
-### C6r: the panel's real rate to the light sensor (omamobile-device-cheetah 0.1.63)
+### C6r: the panel's real rate to the light sensor (omamobile-device-cheetah 0.1.67)
 
 Why: with the panel at 120 Hz and the proxy telling the AoC 60 Hz, lux
 stayed at 0 and the AoC log showed a TMD3719 watchdog; at a real 60 Hz
-light and proximity worked ([NOTES](NOTES.md) 2026-12-11). 0.1.63's
+light and proximity worked ([NOTES](NOTES.md) 2026-12-11). 0.1.67's
 sensor-proxy drop-in sets `OMAMOBILE_PANEL_HZ=drm` (`omamobile-sensors`
 0.2.3), so the proxy reads the CRTC's mode from DRM's debugfs state. Not
 yet shown on this phone: that the TMD3719 converts when told 120 at

@@ -32,7 +32,7 @@ Measured on the reference phone, `7.3.0-rc6-omamobile-g00860bdedea4`
 (`kernel-2026.11.24`), `omamobile-device-cheetah` 0.1.61 and
 `omamobile-sensors` 0.2.2, idle on the charger unless noted. The first two
 were then applied by hand as `/etc` copies (a unit and a udev rule) and held
-across a reboot; `omamobile-device-cheetah` 0.1.63 packages them under other
+across a reboot; `omamobile-device-cheetah` 0.1.67 packages them under other
 names. The runbooks are in [CPUFREQ-PLAN](CPUFREQ-PLAN.md) C11,
 [ACPM-PLAN](ACPM-PLAN.md) A6, [AOC-PLAN](AOC-PLAN.md) C6r and
 [HAPTICS-TORCH-PLAN](HAPTICS-TORCH-PLAN.md) H5.
@@ -69,10 +69,10 @@ names. The runbooks are in [CPUFREQ-PLAN](CPUFREQ-PLAN.md) C11,
   [husky SENSORS-PLAN](../husky/SENSORS-PLAN.md)).
 - **Key ticks:** feedbackd 0.8.9's default theme plays `key-pressed` and
   `button-pressed` at magnitude 0.2 for 7 ms, about one cycle of the
-  CS40L26 at its 145 Hz resonance. The device theme in 0.1.63 is a stopgap
+  CS40L26 at its 145 Hz resonance. The device theme in 0.1.67 is a stopgap
   that has not been felt on the phone yet (H5).
-- **Installed, 2026-12-14** (`omamobile-device-cheetah` 0.1.63 and
-  `omamobile-sensors` 0.2.3 built from these branches, same kernel, one
+- **Installed, 2026-12-14** (`omamobile-device-cheetah` 0.1.67, then numbered
+  0.1.63, and `omamobile-sensors` 0.2.3 built from these branches, same kernel, one
   reboot): `omamobile-schedutil` set `rate_limit_us` to 4000, `max_freq`
   read 572000000, and the proxy ran with `OMAMOBILE_PANEL_HZ=drm`. At 120 Hz
   a 30 s claim of light and proximity got its first light sample in 83 ms
@@ -82,7 +82,7 @@ names. The runbooks are in [CPUFREQ-PLAN](CPUFREQ-PLAN.md) C11,
   for about 3 s at a time read near and far 10 times, following the hand,
   with near and far events in the AoC's log and no watchdog. The quiet-profile
   key tap at 0.5 for 20 ms was felt as firm but too aggressive; 0.35 for
-  12 ms, tried next, felt right, and 0.1.63 ships that. The boot hook
+  12 ms, tried next, felt right, and 0.1.67 ships that. The boot hook
   rebuilt the images and found slot B already holding them: nothing written.
 
 ## 2026-12-07: the eSIM chip through lpac (omamobile-esim)

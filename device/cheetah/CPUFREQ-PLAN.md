@@ -580,13 +580,13 @@ domains in ACPM DVFS order; `GS/drivers/soc/google/cal-if/fvmap.h`.)
 - **Risk:** low (reads of always-on SRAM, nothing written).
 - **Rollback:** none needed.
 
-### C11. schedutil's rate limit, packaged (omamobile-device-cheetah 0.1.63)
+### C11. schedutil's rate limit, packaged (omamobile-device-cheetah 0.1.67)
 
 Why: at the kernel's 750 us the governor threads took about 22 % of a CPU
-at idle, 8 % at 4000 us ([NOTES](NOTES.md) 2026-12-11). 0.1.63 ships
+at idle, 8 % at 4000 us ([NOTES](NOTES.md) 2026-12-11). 0.1.67 ships
 `omamobile-schedutil` (a oneshot behind a vendor wants link) that waits up
 to 10 s for the global tunable and writes 4000; with no tunable by then it
-logs why and exits 0. This step is also where 0.1.63 is installed for
+logs why and exits 0. This step is also where 0.1.67 is installed for
 [ACPM-PLAN](ACPM-PLAN.md) A6, [AOC-PLAN](AOC-PLAN.md) C6r and
 [HAPTICS-TORCH-PLAN](HAPTICS-TORCH-PLAN.md) H5. Announce it: the install
 restarts the sensor proxy and the reboot restarts the phone.
@@ -600,7 +600,7 @@ tools/phone-ssh 'uname -r; pacman -Q omamobile-device-cheetah omamobile-sensors
   systemctl --failed --no-legend; dmesg | grep -cE "ufshcd_err_handler|I/O error"'
 ```
 
-- **Expect:** the release kernel, device-cheetah 0.1.61 or 0.1.62; on the
+- **Expect:** the release kernel, device-cheetah 0.1.65 or earlier; on the
   reference phone the two hand copies of 2026-12-11 present, so 4000 and
   572000000 (750 and 848000000 without them). Note the failed units and the
   UFS error count as the baseline.
@@ -613,7 +613,7 @@ by the tree's version, not an older published one:
 
 ```sh
 tools/phone-install-package packages/omamobile-sensors        # 0.2.3 or later
-tools/phone-install-package packages/omamobile-device-cheetah # 0.1.63
+tools/phone-install-package packages/omamobile-device-cheetah # 0.1.67
 tools/phone-ssh 'systemctl disable omamobile-cpu-tune
   rm /etc/systemd/system/omamobile-cpu-tune.service /etc/udev/rules.d/70-omamobile-gpu.rules
   systemctl daemon-reload; systemctl reboot'

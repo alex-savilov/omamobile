@@ -278,11 +278,11 @@ Then `fbcli -E phone-incoming-call` (or any feedback event) should vibrate.
 After H4 passes: remove the blacklist file and make the overlay's nodes
 `okay` in `gs201-cheetah.dts` (main kernel).
 
-### H5 firmer key and button ticks (omamobile-device-cheetah 0.1.63)
+### H5 firmer key and button ticks (omamobile-device-cheetah 0.1.67)
 
 feedbackd 0.8.9's default theme plays `key-pressed` and `button-pressed` at
 magnitude 0.2 for 7 ms, about one cycle of the CS40L26 at 145 Hz
-([NOTES](NOTES.md) 2026-12-11). 0.1.63 ships a device theme,
+([NOTES](NOTES.md) 2026-12-11). 0.1.67 ships a device theme,
 `/usr/share/feedbackd/themes/google,gs201-cheetah.json`, named after the
 DT's first compatible, which raises only the quiet profile's two events to
 0.35 for 12 ms (the full profile plays the quiet profile's vibration too).

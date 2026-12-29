@@ -374,7 +374,7 @@ tools/acpm-stage --max 848000 --load 60 a4 # full table, only with a temperature
 ```
 
 - **Does:** cap 572000, min/max opened, `simple_ondemand` scales with load.
-  (Bring-up only: from `omamobile-device-cheetah` 0.1.63 devfreq's
+  (Bring-up only: from `omamobile-device-cheetah` 0.1.67 devfreq's
   `max_freq` is held at the same 572 MHz at boot, A6, so the governor no
   longer asks for 701-848 MHz while the clock is capped.)
 - **Expect:** `trans_stat` spread over 151–572 MHz under load and back to
@@ -392,12 +392,12 @@ lines with `options clk_acpm gs201_gpu_max_khz=572000`, bump the
 (`tools/repo-build`, `tools/repo-push`), and merge `omamobile-acpm` into
 `omamobile`. Raise the cap to 848000 when GPU thermal throttling exists.
 
-### A6. devfreq's ceiling at the clock's cap (omamobile-device-cheetah 0.1.63)
+### A6. devfreq's ceiling at the clock's cap (omamobile-device-cheetah 0.1.67)
 
 Why: with `gs201_gpu_max_khz=572000` the firmware never runs the GPU above
 572 MHz, but devfreq's `max_freq` stayed at 848 MHz, so `simple_ondemand`
 asked for 701-848 MHz and `trans_stat` booked 58 s at 848 MHz in one idle
-boot ([NOTES](NOTES.md) 2026-12-11). 0.1.63's
+boot ([NOTES](NOTES.md) 2026-12-11). 0.1.67's
 `71-omamobile-gpu-devfreq.rules` writes `max_freq` 572000000 when the
 devfreq device appears; `test/all` keeps it equal to
 `gs201_gpu_max_khz` x 1000. The GPU cooling device keeps its 11 states from
