@@ -3299,8 +3299,11 @@ yet shown on this phone: that the TMD3719 converts when told 120 at
    ```sh
    tools/phone-ssh 'uname -r; pacman -Q omamobile-sensors; systemctl show omamobile-sensor-proxy -p Environment -p NRestarts
      journalctl -b -u omamobile-sensor-proxy --no-pager | grep -E "panel|DSI|registry" | tail -n 5
-     grep -h -A8 ": crtc-0$" /sys/kernel/debug/dri/*/state | grep -m1 "mode:"'
+     grep -h -A20 ": crtc-0$" /sys/kernel/debug/dri/*/state | grep -m1 "mode:"'
    ```
+
+   (The CRTC's `mode:` line sits 12 lines below `crtc-0` on the 7 Pro, so
+   `-A8` printed nothing; found by a tester's run on #1425.)
 
    - **Expect:** `omamobile-sensors` 0.2.3 or later,
      `OMAMOBILE_PANEL_HZ=drm`, no "no active DSI panel mode" line while the
