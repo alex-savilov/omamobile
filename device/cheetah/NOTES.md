@@ -71,13 +71,13 @@ names. The runbooks are in [CPUFREQ-PLAN](CPUFREQ-PLAN.md) C11,
   `button-pressed` at magnitude 0.2 for 7 ms, about one cycle of the
   CS40L26 at its 145 Hz resonance. The device theme in 0.1.67 is a stopgap
   that has not been felt on the phone yet (H5).
-- **Installed, 2026-12-14** (`omamobile-device-cheetah` 0.1.67, then numbered
-  0.1.63, and `omamobile-sensors` 0.2.3 built from these branches, same kernel, one
-  reboot): `omamobile-schedutil` set `rate_limit_us` to 4000, `max_freq`
-  read 572000000, and the proxy ran with `OMAMOBILE_PANEL_HZ=drm`. At 120 Hz
-  a 30 s claim of light and proximity got its first light sample in 83 ms
-  and 26 distinct lux values (0-3.8), with no TMD3719 watchdog in the AoC's
-  log. Proximity did not read near in that run (the sensor was not held
+- **Installed, 2026-12-14** (`omamobile-device-cheetah` built as 0.1.63,
+  now 0.1.67, and `omamobile-sensors` 0.2.3, both from these branches, same
+  kernel, one reboot): `omamobile-schedutil` set `rate_limit_us` to 4000,
+  `max_freq` read 572000000, and the proxy ran with `OMAMOBILE_PANEL_HZ=drm`.
+  At 120 Hz a 30 s claim of light and proximity got its first light sample
+  in 83 ms and 26 distinct lux values (0-3.8), with no TMD3719 watchdog in
+  the AoC's log. Proximity did not read near in that run (the sensor was not held
   covered); a second 30 s run with a palm held over the top of the screen
   for about 3 s at a time read near and far 10 times, following the hand,
   with near and far events in the AoC's log and no watchdog. The quiet-profile
