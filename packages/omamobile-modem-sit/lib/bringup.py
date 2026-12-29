@@ -45,6 +45,7 @@ step up to the internet bearer ends start-up; the service exits and the
 modem stays up for diagnosis. An IMS step that fails leaves the service
 running with data only, unless [network] ims_required = yes.
 """
+import contextlib
 import time
 
 from at import radio, radio_state
@@ -125,6 +126,22 @@ class NoSim(TimeoutError):
     """No card (or a card with no application) by sim_timeout: nothing to
     register with yet, which is no fault. A TimeoutError still, for callers
     that only know that one."""
+
+
+@contextlib.contextmanager
+def quiet_replies(client, ident):
+    """No "SIT <name>: error=0" line for each successful ident reply while
+    inside (a once-a-second poll for sim_timeout); an error is still logged
+    and raised. A client without Sit's quiet set is left as it is."""
+    quiet = getattr(client, 'quiet', None)
+    if not isinstance(quiet, set):
+        yield
+        return
+    quiet.add(ident)
+    try:
+        yield
+    finally:
+        quiet.discard(ident)
 
 
 def sim_lock(payload):
@@ -391,9 +408,10 @@ def start(service, settings, stopped=lambda: False):
     print('Startup: waiting for physical USIM ready', flush=True)
     timeout = net.getint('sim_timeout', 120)
     try:
-        wait_for(service, usim_ready, timeout, stopped)
+        with quiet_replies(client, 0x0200):
+            wait_for(service, usim_ready, timeout, stopped)
     except TimeoutError:
-        card = {None: 'no answer', 0: 'no SIM card detected', 1: 'card present, USIM not ready',
+        card ={None: 'no answer', 0: 'no SIM card detected', 1: 'card present, USIM not ready',
                 2: 'card error'}.get(previous[0] if previous else None, 'unknown card state')
         message = f'No ready USIM within {timeout} s ({card})'
         # previous: (card state, ((type, state), ...)). An empty tray, or an

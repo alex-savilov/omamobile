@@ -100,10 +100,18 @@ class Sit:
         self.token = int.from_bytes(os.urandom(4), 'little') & 0x7fffffff
         self.buffer = bytearray()
         self.indications = deque()
+        # Request idents whose successful replies are not logged for now
+        # (bringup.quiet_replies: start-up's once-a-second SIM poll).
+        self.quiet = set()
 
     def close(self):
         os.close(self.fd)
         os.close(self.lock)
+
+    def has_packet(self):
+        """A whole packet is already in the buffer (read_packet returns it
+        without reading the fd)."""
+        return len(self.buffer) >= 6 and len(self.buffer) >= struct.unpack_from('<H', self.buffer, 4)[0]
 
     def read_packet(self, timeout):
         deadline = time.monotonic() + timeout
@@ -163,7 +171,7 @@ class Sit:
                     raise RuntimeError('unprocessed indication limit exceeded')
                 self.indications.append(packet)
             elif message == ident and struct.unpack_from('<I', packet, 6)[0] == self.token:
-                if not quiet or packet[10]:
+                if not (quiet or ident in getattr(self, 'quiet', ())) or packet[10]:
                     print(f'SIT {name(ident)}: error={packet[10]} length={length}', flush=True)
                 if packet[10]:
                     raise ModemError(packet[10], packet[12:])

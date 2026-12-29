@@ -106,12 +106,16 @@ EMERGENCY_NO_SIM = ('000', '08', '110', '118', '119', '999')
 SUBSCRIBERS = 8
 # Without a SIM (start-up's NoSim): GET_SIM_STATUS alone every SIM_WAIT s,
 # and at once on IND_SIM_STATUS_CHANGED; the loop sleeps up to SIM_WAIT_TICK
-# s at a time unless the modem or a client wakes it. A SIM inserted or an
-# eSIM profile enabled later is picked up without a restart.
+# s at a time unless the modem or a client wakes it. A SIM that becomes
+# ready later on this service's stack (umts_ipc0, logical slot 0) is picked
+# up without a restart: a tray SIM, or an eSIM profile once the eUICC is
+# mapped to that stack (an eUICC on the second stack, umts_ipc1, is never
+# seen here; mapping it is the slot choice's job, not this wait's).
 SIM_WAIT = 30
 SIM_WAIT_TICK = 2
-NO_SIM = ('No SIM: insert a SIM card or enable an eSIM profile; '
-          'the phone service registers once the SIM is ready')
+NO_SIM = ('No SIM: insert a SIM card; the phone service registers once its SIM '
+          'is ready (an eSIM profile counts only once the eUICC is the phone '
+          "service's SIM slot)")
 
 
 class UnconfirmedRelease(RuntimeError):
@@ -365,6 +369,8 @@ class Service:
         # (wait_for_sim, poll_sim): the modem-writing requests are refused.
         self.sim_wait = False
         self.sim_poll_error = None
+        # While waiting: a locked card's advice (poll_sim), else None.
+        self.sim_lock_advice = None
         self.radio = 'unknown'
         self.current_stage = 'starting'
         # IMS as start-up left it: unknown (no start-up), off, pending, failed, registered.
@@ -793,7 +799,7 @@ class Service:
         One log line; the polls that follow log only a change."""
         self.sim_wait = True
         self.next_poll = 0
-        print(f'Startup: {reason}; waiting for a SIM card or an eSIM profile '
+        print(f'Startup: {reason}; waiting for a SIM on this stack (umts_ipc0) '
               '(calls, SMS and mobile data start once the SIM is ready)', flush=True)
         try:
             value = self.client.request(0x0801, timeout=5, quiet=True)
@@ -806,15 +812,18 @@ class Service:
     def poll_sim(self):
         """While waiting for a SIM: GET_SIM_STATUS every SIM_WAIT s (and at
         once after IND_SIM_STATUS_CHANGED). True once the USIM is READY, as
-        start-up's own SIM wait sees it."""
+        start-up's own SIM wait sees it. A PIN-, PUK- or network-locked card
+        is no start-up (the RIL has no PIN entry): its advice is logged once
+        and given to the refused requests instead of "No SIM"."""
         if time.monotonic() < self.next_poll:
             return False
         self.next_poll = time.monotonic() + SIM_WAIT
-        from bringup import sim_ready
+        from bringup import LOCK_ADVICE, sim_lock, sim_ready
         try:
             payload = self.client.request(0x0200, timeout=5, quiet=True)
             sim = sim_status(payload)
             ready = sim_ready(payload)
+            lock = None if ready else sim_lock(payload)
         except (ModemError, TimeoutError, ValueError) as error:
             if type(error).__name__ != self.sim_poll_error:
                 self.sim_poll_error = type(error).__name__
@@ -826,6 +835,10 @@ class Service:
                 print('SIM status while waiting for a SIM:', sim['state'], flush=True)
             self.sim = sim
             self.publish()
+        advice = 'SIM not usable: ' + LOCK_ADVICE[lock] if lock else None
+        if advice and advice != self.sim_lock_advice:
+            print(advice + '; still waiting for a usable SIM', flush=True)
+        self.sim_lock_advice = advice
         return ready
 
     def pump(self):
@@ -1012,8 +1025,8 @@ class Service:
         action = request.get('action')
         if self.sim_wait and action in ('dial', 'sms-send', 'radio'):
             # Nothing to register with yet, and the radio is start-up's to
-            # switch once the SIM is ready.
-            raise RuntimeError(NO_SIM)
+            # switch once the SIM is ready. A locked card says why instead.
+            raise RuntimeError(self.sim_lock_advice or NO_SIM)
         if action == 'screen-state':
             on = request.get('on')
             if type(on) is not bool:
@@ -1401,9 +1414,11 @@ def main():
             service.dispatch(dict(action='screen-state', on=True))
         next_cp_check = 0
         while not stopping:
-            if service.sim_wait and not client.indications:
+            if service.sim_wait and not client.indications and not client.has_packet():
                 # Nothing to do without a SIM until the modem, a client or the
                 # next check wakes the loop: no 20-a-second turns for hours.
+                # (A whole packet already read into the buffer is handled now,
+                # not after a sleep on an fd that has nothing more.)
                 select.select([client.fd, server, *service.subscribers], [], [], SIM_WAIT_TICK)
             service.pump()
             if service.sim_wait:

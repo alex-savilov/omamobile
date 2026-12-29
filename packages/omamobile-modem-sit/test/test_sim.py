@@ -326,12 +326,15 @@ class SimulatorTests(unittest.TestCase):
         self.assertIn('No SIM', result.stdout + result.stderr)
         log = (self.dir / 'daemon.log').read_text()
         self.assertEqual(log.count('waiting for a SIM'), 1, log)
+        # The boot wait and the loop's polls log no reply line each.
+        self.assertNotIn('SIT GET_SIM_STATUS', log)
         self.assertNotIn('Traceback', log)
         self.assertNotIn('Calls and SMS service ready', log)
         entries = self.transcript_entries()
-        # Nothing but read-only requests, no AT command, no dial.
+        # Nothing but read-only requests (SIM, radio and slot status), no AT
+        # command, no dial.
         self.assertFalse([e for e in entries if e.get('type') == 'at' or 'violation' in e])
-        self.assertLessEqual({e['id'] for e in entries if e.get('type') == 'req'}, {0x0200, 0x0801})
+        self.assertLessEqual({e['id'] for e in entries if e.get('type') == 'req'}, {0x0200, 0x024d, 0x0801})
         self.control('insert-sim')
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:

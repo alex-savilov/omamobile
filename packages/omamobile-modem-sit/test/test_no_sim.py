@@ -5,6 +5,7 @@ the radio, and runs the start-up once a USIM is READY."""
 import env  # noqa: F401  (paths and sys.path first)
 import json
 from pathlib import Path
+import struct
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -12,7 +13,7 @@ import bringup
 import data_network
 import paths
 import service as app_service
-from sit import ModemError
+from sit import ModemError, Sit
 
 SETTINGS = paths.config('/nonexistent')
 SETTINGS['network']['apn'] = 'internet.example'
@@ -64,6 +65,54 @@ class SimStageTests(unittest.TestCase):
         error = self.run_sim_stage(ABSENT)
         self.assertIsInstance(error, bringup.NoSim)
         self.assertIn('no SIM card detected', str(error))
+
+    def test_the_boot_wait_polls_quietly(self):
+        service = Mock()
+        service.client.quiet = set()
+        quiet_while_polling = []
+
+        def request(ident, payload=b'', timeout=8):
+            if ident != 0x0200:   # a slot choice (#1207) is no SIM poll
+                raise ModemError(2, b'')
+            quiet_while_polling.append(ident in service.client.quiet)
+            return ABSENT
+        service.client.request.side_effect = request
+        now = [0.0]
+
+        def tick():
+            now[0] += .5
+            return now[0]
+        with patch.object(bringup.time, 'monotonic', side_effect=tick), patch('builtins.print'):
+            with self.assertRaises(bringup.NoSim):
+                bringup.start(service, SETTINGS)
+        self.assertGreater(len(quiet_while_polling), 10)
+        # No "SIT GET_SIM_STATUS: error=0" line a second for sim_timeout,
+        # and the replies are logged again afterwards.
+        self.assertTrue(all(quiet_while_polling))
+        self.assertEqual(service.client.quiet, set())
+
+    def test_sit_leaves_out_quiet_replies_but_not_errors(self):
+        client = object.__new__(Sit)
+        client.quiet = {0x0200}
+        client.token = 7
+        client.fd = -1
+        error = [0]
+
+        def reply(_timeout):
+            # The answer to the request just written, with its token.
+            return struct.pack('<BBHHIBB', 1, 0, 0x0200, 12, client.token, error[0], 0)
+        with patch('sit.os.write', side_effect=lambda fd, data: len(data)), \
+             patch.object(Sit, 'read_packet', side_effect=reply), patch('builtins.print') as printed:
+            client.request(0x0200)
+            printed.assert_not_called()
+            client.quiet.clear()
+            client.request(0x0200)
+            self.assertEqual(printed.call_count, 1)
+            client.quiet.add(0x0200)
+            error[0] = 2
+            with self.assertRaises(ModemError):
+                client.request(0x0200)
+            self.assertEqual(printed.call_count, 2)
 
     def test_a_card_with_no_application_is_no_sim(self):
         self.assertIsInstance(self.run_sim_stage(sim(1)), bringup.NoSim)
@@ -213,12 +262,49 @@ class WaitForSimTests(unittest.TestCase):
             self.assertIn('No SIM', str(raised.exception))
         self.assertEqual(self.service.dispatch(dict(action='status'))['modem']['waiting_for_sim'], True)
 
+    def test_a_locked_card_while_waiting_says_why_and_keeps_waiting(self):
+        self.replies = [ABSENT, sim(1, (2, 2))]
+        self.service.wait_for_sim(bringup.NoSim('no SIM'))
+        ran, start = self.run_loop(3600)
+        self.assertFalse(ran)
+        start.assert_not_called()
+        self.assertTrue(self.service.sim_wait)
+        advice = [line for line in self.lines() if line.startswith('SIM not usable')]
+        self.assertEqual(len(advice), 1, self.lines())
+        self.assertIn('PIN', advice[0])
+        with self.assertRaises(RuntimeError) as raised:
+            self.service.dispatch(dict(action='dial', number='+12025550199'))
+        self.assertIn('SIM not usable: the SIM PIN lock is on', str(raised.exception))
+        # The lock taken off (another phone) and the card back: no advice.
+        self.replies = [READY]
+        self.clock.now += app_service.SIM_WAIT
+        with patch.object(bringup, 'start') as start:
+            self.assertTrue(app_service.start_when_sim_ready(self.service, SETTINGS, lambda: False))
+        self.assertIsNone(self.service.sim_lock_advice)
+
     def test_with_a_sim_nothing_is_gated(self):
         self.assertFalse(self.service.sim_wait)
         self.assertFalse(self.service.status()['modem']['waiting_for_sim'])
         with patch.object(app_service, 'radio') as radio:
             self.service.dispatch(dict(action='radio', on=True))
         radio.assert_called_once_with(True)
+
+
+class BufferedPacketTests(unittest.TestCase):
+    """The idle sleep is skipped when a whole packet is already buffered (two
+    indications in one read), and kept for a partial one."""
+
+    def test_has_packet(self):
+        client = object.__new__(Sit)
+        client.buffer = bytearray()
+        self.assertFalse(client.has_packet())
+        indication = bytes([2, 0, 0x10, 0x02, 8, 0, 0, 0])
+        client.buffer.extend(indication[:5])
+        self.assertFalse(client.has_packet())
+        client.buffer.extend(indication[5:] + indication[:3])
+        self.assertTrue(client.has_packet())
+        self.assertEqual(client.read_packet(0), indication)
+        self.assertFalse(client.has_packet())
 
 
 class DataServiceTests(unittest.TestCase):
