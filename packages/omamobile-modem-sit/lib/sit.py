@@ -132,7 +132,9 @@ class Sit:
             if len(self.buffer) > 65536:
                 raise RuntimeError('SIT receive limit exceeded')
 
-    def request(self, ident, payload=b'', timeout=8, *, manifest_reply=False):
+    def request(self, ident, payload=b'', timeout=8, *, manifest_reply=False, quiet=False):
+        """quiet: no log line for a successful reply (a poll repeated for
+        hours, such as the wait for a SIM); an error is still raised."""
         check(ident, sms=getattr(self, 'allow_sms', False),
               calls=getattr(self, 'allow_calls', False),
               manifest=manifest_reply and getattr(self, 'allow_manifest', False),
@@ -161,7 +163,8 @@ class Sit:
                     raise RuntimeError('unprocessed indication limit exceeded')
                 self.indications.append(packet)
             elif message == ident and struct.unpack_from('<I', packet, 6)[0] == self.token:
-                print(f'SIT {name(ident)}: error={packet[10]} length={length}', flush=True)
+                if not quiet or packet[10]:
+                    print(f'SIT {name(ident)}: error={packet[10]} length={length}', flush=True)
                 if packet[10]:
                     raise ModemError(packet[10], packet[12:])
                 return packet[12:]

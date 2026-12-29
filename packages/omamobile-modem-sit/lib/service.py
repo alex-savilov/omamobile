@@ -104,6 +104,14 @@ APP_STATES = {0: 'unknown', 1: 'detected', 2: 'pin', 3: 'puk', 4: 'network-locke
 EMERGENCY = ('112', '911')
 EMERGENCY_NO_SIM = ('000', '08', '110', '118', '119', '999')
 SUBSCRIBERS = 8
+# Without a SIM (start-up's NoSim): GET_SIM_STATUS alone every SIM_WAIT s,
+# and at once on IND_SIM_STATUS_CHANGED; the loop sleeps up to SIM_WAIT_TICK
+# s at a time unless the modem or a client wakes it. A SIM inserted or an
+# eSIM profile enabled later is picked up without a restart.
+SIM_WAIT = 30
+SIM_WAIT_TICK = 2
+NO_SIM = ('No SIM: insert a SIM card or enable an eSIM profile; '
+          'the phone service registers once the SIM is ready')
 
 
 class UnconfirmedRelease(RuntimeError):
@@ -353,6 +361,10 @@ class Service:
         self.reconnecting = False
         self.reconnect_data = False
         self.sim = dict(state='unknown')
+        # True while start-up found no SIM and the loop waits for one
+        # (wait_for_sim, poll_sim): the modem-writing requests are refused.
+        self.sim_wait = False
+        self.sim_poll_error = None
         self.radio = 'unknown'
         self.current_stage = 'starting'
         # IMS as start-up left it: unknown (no start-up), off, pending, failed, registered.
@@ -775,6 +787,47 @@ class Service:
             self.radio = 'on'
         self.publish()
 
+    def wait_for_sim(self, reason):
+        """Start-up found no SIM (bringup.NoSim): keep serving, wait for one
+        in the loop (poll_sim), refuse calls, SMS and the radio until then.
+        One log line; the polls that follow log only a change."""
+        self.sim_wait = True
+        self.next_poll = 0
+        print(f'Startup: {reason}; waiting for a SIM card or an eSIM profile '
+              '(calls, SMS and mobile data start once the SIM is ready)', flush=True)
+        try:
+            value = self.client.request(0x0801, timeout=5, quiet=True)
+            if len(value) >= 4:
+                self.radio = RADIO.get(struct.unpack_from('<I', value)[0], 'unknown')
+        except (ModemError, TimeoutError):
+            pass
+        self.publish()
+
+    def poll_sim(self):
+        """While waiting for a SIM: GET_SIM_STATUS every SIM_WAIT s (and at
+        once after IND_SIM_STATUS_CHANGED). True once the USIM is READY, as
+        start-up's own SIM wait sees it."""
+        if time.monotonic() < self.next_poll:
+            return False
+        self.next_poll = time.monotonic() + SIM_WAIT
+        from bringup import sim_ready
+        try:
+            payload = self.client.request(0x0200, timeout=5, quiet=True)
+            sim = sim_status(payload)
+            ready = sim_ready(payload)
+        except (ModemError, TimeoutError, ValueError) as error:
+            if type(error).__name__ != self.sim_poll_error:
+                self.sim_poll_error = type(error).__name__
+                print('SIM status poll failed:', self.sim_poll_error, flush=True)
+            return False
+        self.sim_poll_error = None
+        if sim != self.sim:
+            if self.sim['state'] != 'unknown':
+                print('SIM status while waiting for a SIM:', sim['state'], flush=True)
+            self.sim = sim
+            self.publish()
+        return ready
+
     def pump(self):
         for _ in range(256):
             packet = self.client.next_indication(0)
@@ -851,7 +904,7 @@ class Service:
                      ims='registered' if voice or sms else self.ims_state,
                      apn=dict(self.apn), data_available=self.apn.get('source') != 'none',
                      emergency_numbers=list(EMERGENCY + (EMERGENCY_NO_SIM if self.sim['state'] == 'absent' else ())),
-                     network_time=self.network_time)
+                     network_time=self.network_time, waiting_for_sim=self.sim_wait)
         calls = [{k: v for k, v in c.items() if k != 'modem_id'} for c in self.calls.values()]
         if public:
             # No numbers in the world-readable copy.
@@ -957,6 +1010,10 @@ class Service:
 
     def dispatch(self, request):
         action = request.get('action')
+        if self.sim_wait and action in ('dial', 'sms-send', 'radio'):
+            # Nothing to register with yet, and the radio is start-up's to
+            # switch once the SIM is ready.
+            raise RuntimeError(NO_SIM)
         if action == 'screen-state':
             on = request.get('on')
             if type(on) is not bool:
@@ -1192,6 +1249,37 @@ def serve_one(service, connection, clients):
     return False
 
 
+def start_when_sim_ready(service, settings, stopped):
+    """The loop's turn while it waits for a SIM: once the USIM is READY, the
+    start-up exactly as at boot (its own SIM wait then passes at once; any
+    other failure ends the service, as at boot). True once it has run; a SIM
+    gone again before it was ready means waiting again."""
+    if not service.poll_sim():
+        return False
+    from bringup import NoSim, start
+    print('SIM ready: starting registration', flush=True)
+    service.sim_wait = False
+    try:
+        start(service, settings, stopped)
+    except NoSim as error:
+        service.wait_for_sim(error)
+        return False
+    service.stage('running')
+    return True
+
+
+def start_data_service():
+    """After a start-up that waited for its SIM: the data fallback, which
+    boot starts after sitd when it is enabled (it read "waiting for a SIM"
+    then and exited); it reads [data] enabled itself."""
+    unit = 'omamobile-sit-data.service'
+    try:
+        if subprocess.run(['systemctl', 'is-enabled', '--quiet', unit], check=False).returncode == 0:
+            subprocess.run(['systemctl', 'start', '--no-block', unit], check=False)
+    except OSError as error:   # no systemctl (a test host): nothing to start
+        print('Data fallback not started:', type(error).__name__, flush=True)
+
+
 def probe():
     """Read-only first contact (MODEM-PLAN M4.1): SIM card and application
     states, radio state, packet registration, NR mode, whether an SMSC is
@@ -1277,8 +1365,12 @@ def main():
         for sms in paths.INBOX.glob('*.sit'):
             service.ingest(sms)
         if args.bringup:
-            from bringup import start
-            start(service, settings, lambda: stopping)
+            from bringup import NoSim, start
+            try:
+                start(service, settings, lambda: stopping)
+            except NoSim as error:
+                # No fault: serve status and wait for a SIM in the loop below.
+                service.wait_for_sim(error)
         service.stage('running')
         SOCKET.unlink(missing_ok=True)
         server.bind(str(SOCKET))
@@ -1292,8 +1384,12 @@ def main():
             paths.RUN.chmod(0o710)
             os.chown(SOCKET, 0, gid)
             SOCKET.chmod(0o660)
-        notify('READY=1\nSTATUS=registered')
-        print('Calls and SMS service ready', flush=True)
+        # Ready without a SIM too: the unit is up (not failed, no start
+        # timeout) and its dependents start; the data fallback exits at once
+        # while sitd waits for a SIM, and sitd starts it after the start-up.
+        notify('READY=1\nSTATUS=' + ('waiting for a SIM' if service.sim_wait else 'registered'))
+        if not service.sim_wait:
+            print('Calls and SMS service ready', flush=True)
         # Set by a device whose modem sends signal reports only after it's
         # told the screen is on (the Pixel 9a's drop-in). Nothing else sends
         # the screen state unless the owner sets [control] follow_screen =
@@ -1305,8 +1401,18 @@ def main():
             service.dispatch(dict(action='screen-state', on=True))
         next_cp_check = 0
         while not stopping:
+            if service.sim_wait and not client.indications:
+                # Nothing to do without a SIM until the modem, a client or the
+                # next check wakes the loop: no 20-a-second turns for hours.
+                select.select([client.fd, server, *service.subscribers], [], [], SIM_WAIT_TICK)
             service.pump()
-            service.poll()
+            if service.sim_wait:
+                if start_when_sim_ready(service, settings, lambda: stopping):
+                    notify('STATUS=registered')
+                    print('Calls and SMS service ready', flush=True)
+                    start_data_service()
+            else:
+                service.poll()
             if args.bringup:  # without it the service writes nothing to the modem
                 service.follow_screen()
                 service.reconnect()

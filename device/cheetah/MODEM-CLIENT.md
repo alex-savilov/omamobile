@@ -101,6 +101,17 @@ do (0.3.1). From 0.3.2 a failed IMS step leaves the service running with
 data only (status `ims: failed`; calls and SMS refused until a later
 registration indication), unless `ims_required = yes`.
 
+No SIM by `sim_timeout` (an empty tray, or an eUICC on sitd's stack with
+no profile enabled) is no failure (0.3.68): sitd logs one line, tells
+systemd it is ready ("waiting for a SIM"), serves status (`sim: absent`,
+`waiting_for_sim: true`) and refuses dial, SMS and radio requests. It
+reads GET_SIM_STATUS every 30 s, and at once on IND_SIM_STATUS_CHANGED,
+and sleeps up to 2 s at a time between; once the USIM is READY it runs the
+start-up above, as at boot, without a restart (and then starts the data
+fallback, which exits while sitd waits, if it is enabled). Only sitd's own
+stack (`umts_ipc0`) is watched: an eSIM profile enabled on the eUICC gives
+service only once that stack carries the eUICC.
+
 ### 1.2 Safety
 
 - **No NV writes from Linux, by construction.** The RIL speaks only SIT on
