@@ -859,7 +859,7 @@ Ours (0.2.0):
   delay; no `WakeSystem`, so it never wakes a suspended phone). It is
   enabled and disabled with the Location switch. The profile runs the same
   script before gpsd starts (20 s limit, quiet when offline).
-- From 0.2.13 (2026-12-13): the script asks NetworkManager first and
+- From 0.2.16: the script asks NetworkManager first and
   downloads only at full connectivity (4); 0 (unknown, as at boot or a
   resume before its check has run) skips too, and the dispatcher hook
   catches the change to FULL. The download therefore follows
@@ -928,7 +928,7 @@ stock):
   Experimental: whether gpsd's SUPL works without the framework's data
   connection callbacks is unknown.
 
-#### 7.2.1 Runbook: omamobile-gnss 0.2.13 (orbit download)
+#### 7.2.1 Runbook: omamobile-gnss 0.2.16 (orbit download)
 
 Risk: low: no slot, storage or radio path, nothing new at boot, no
 `WakeSystem`. Preconditions: Location on, Wi-Fi in reach.
@@ -937,7 +937,7 @@ Risk: low: no slot, storage or radio path, nothing new at boot, no
 # 1. install the package (the human's call), then read-only checks
 tools/phone-ssh 'pacman -Q omamobile-gnss; systemctl list-timers omamobile-gnss-lto.timer --no-pager;
   ls -l /usr/lib/NetworkManager/dispatcher.d/90-omamobile-gnss-lto'
-#   expect: 0.2.13; the timer's next run on a 4 h wall-clock boundary; the hook -rwxr-xr-x root
+#   expect: 0.2.16; the timer's next run on a 4 h wall-clock boundary; the hook -rwxr-xr-x root
 # 2. one run by hand, read-only on the network side when the file is fresh
 tools/phone-ssh 'systemctl start omamobile-gnss-lto.service; journalctl -u omamobile-gnss-lto -n 5 --no-pager'
 #   expect: "... h old ...; not downloading", or "downloaded N bytes via wlan0", exit 0
@@ -952,7 +952,7 @@ tools/phone-ssh 'journalctl -b --no-pager | grep -E "omamobile-gnss-lto: downloa
 #   pass: no "PM: suspend entry" within 60 s after a "download from ... failed" line
 # stop condition: a curl attempt while lto2.dat is under LTO_MAX_AGE_HOURS, more
 #   than one download in 20 h, or a failed run that a sleep cut more than once a day
-# rollback: reinstall 0.2.12 (pacman -U), or remove
+# rollback: reinstall 0.2.15 (pacman -U), or remove
 #   /usr/lib/NetworkManager/dispatcher.d/90-omamobile-gnss-lto to stop only the hook
 ```
 
