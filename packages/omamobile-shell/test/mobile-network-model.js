@@ -285,7 +285,9 @@ test("esimView: every state the page shows", () => {
   assert.strictEqual(M.esimView(P(), L, { denied: true }).title, "Not changed (permission refused)")
   assert.strictEqual(state(P(), null, { listError: { code: "chip" } }), "error")
   assert.strictEqual(state(null, null, { listError: { code: "unavailable" } }), "error", "no helper at all")
-  assert.strictEqual(M.esimView(P({ restart_needed: true }), L).restart, true, "the restart banner")
+  assert.strictEqual(M.esimView(P({ restart_needed: true, sitd_esim_slot: true }), L).restart, true, "the restart banner")
+  assert.strictEqual(M.esimView(P({ restart_needed: true }), L).restart, false,
+    "no restart banner while sitd has no eSIM slot: a restart gives no service either")
   assert.strictEqual(M.esimView(P(), L).restart, false)
   assert.strictEqual(M.esimView(P(), L).note, true, "the no-service note while sitd has no eSIM slot")
   assert.strictEqual(M.esimView(P({ sitd_esim_slot: true }), L).note, false)
@@ -332,6 +334,67 @@ test("download steps, errors and the preview", () => {
   assert.strictEqual(M.previewText({ provider: "Example Mobile", name: "Example 5G", class: "operational" }),
                      "Example Mobile · Example 5G · operational")
   assert.strictEqual(M.previewText({}), "eSIM profile")
+})
+
+test("QR codes: argv, buttons from status, results and their messages", () => {
+  assert.deepStrictEqual(M.qrArgv("photo"), ["omamobile-mobile-network", "esim", "qr", "photo"])
+  assert.deepStrictEqual(M.qrArgv("camera"), ["omamobile-mobile-network", "esim", "qr", "camera"])
+  assert.deepStrictEqual(M.QR_SOURCES, ["photo", "screenshot", "screen", "camera"])
+  // No zbarimg (or an older relay with no "qr"): no QR button at all.
+  const none = { available: false, screen: false, camera: false }
+  assert.deepStrictEqual(M.qrTools(null), none)
+  assert.deepStrictEqual(M.qrTools({ esim: { available: true } }), none)
+  assert.deepStrictEqual(M.qrTools({ esim: { qr: { available: false, screen: true, camera: true } } }), none)
+  assert.deepStrictEqual(M.qrTools({ esim: { qr: { available: true, screen: false } } }), { available: true, screen: false, camera: false })
+  assert.deepStrictEqual(M.qrTools({ esim: { qr: { available: true, screen: true } } }), { available: true, screen: true, camera: false })
+  // Camera only where the relay found the camera scan (an older relay says nothing: hidden).
+  assert.deepStrictEqual(M.qrTools({ esim: { qr: { available: true, screen: false, camera: true } } }), { available: true, screen: false, camera: true })
+  assert.deepStrictEqual(M.qrTools({ esim: { qr: { available: true, screen: true, camera: "yes" } } }), { available: true, screen: true, camera: false })
+  assert.deepStrictEqual([none, { available: true, screen: false, camera: false }, { available: true, screen: true, camera: false },
+                          { available: true, screen: true, camera: true }, { available: true, screen: false, camera: true }].map(M.qrCount),
+                         [0, 2, 3, 4, 3])
+  const qr = (activation) => JSON.stringify({ event: "qr", source: "photo", activation: activation }) + "\n"
+  const err = (code) => JSON.stringify({ event: "error", stage: "qr", source: "photo", code: code }) + "\n"
+  let r = M.qrResult(qr("LPA:1$smdp.example.com$TEST-1234"), "photo")
+  assert.deepStrictEqual(r, { ok: true, code: "LPA:1$smdp.example.com$TEST-1234", confirm: false, error: "" })
+  r = M.qrResult(qr("lpa:1$smdp.example.com$TEST-1234$$1"), "photo")
+  assert.ok(r.ok && r.confirm && r.code === "LPA:1$smdp.example.com$TEST-1234$$1")
+  // Only a code parseActivationCode takes fills the field, and no message
+  // quotes what was decoded.
+  for (const bad of ["LPA:1$not a host$TEST-1234", "LPA:2$smdp.example.com$TEST-1234", "LPA:1$smdp.example.com$", ""]) {
+    r = M.qrResult(qr(bad), "photo")
+    assert.deepStrictEqual(r, { ok: false, code: "", confirm: false, error: "That QR code isn't an eSIM code." })
+  }
+  assert.strictEqual(M.qrResult(err("not-esim"), "screenshot").error, "That QR code isn't an eSIM code.")
+  assert.strictEqual(M.qrResult(err("no-qr"), "photo").error, "No QR code found in the newest photo.")
+  assert.strictEqual(M.qrResult(err("no-qr"), "screenshot").error, "No QR code found in the newest screenshot.")
+  assert.strictEqual(M.qrResult(err("no-qr"), "screen").error, "No QR code found in that area.")
+  assert.strictEqual(M.qrResult(err("no-image"), "photo").error, "No photo yet in the Camera folder.")
+  assert.strictEqual(M.qrResult(err("no-image"), "screenshot").error, "No screenshot yet in the Screenshots folder.")
+  // Two eSIM codes in one image: the owner chooses one, never zbar's order.
+  r = M.qrResult(err("several"), "screenshot")
+  assert.deepStrictEqual(r, { ok: false, code: "", confirm: false,
+                              error: "That image has more than one eSIM code. Use Screen and drag over the one you want." })
+  assert.strictEqual(M.qrResult(err("unreadable"), "photo").error, "The image couldn't be read.")
+  assert.strictEqual(M.qrResult(err("capture"), "screen").error, "The screen couldn't be captured.")
+  assert.ok(/zbar/.test(M.qrResult(err("unavailable"), "photo").error))
+  // The camera: its own words for each way it ends without a code.
+  const cerr = (code) => JSON.stringify({ event: "error", stage: "qr", source: "camera", code: code }) + "\n"
+  r = M.qrResult(JSON.stringify({ event: "qr", source: "camera", activation: "LPA:1$smdp.example.com$TEST-1234" }), "camera")
+  assert.deepStrictEqual(r, { ok: true, code: "LPA:1$smdp.example.com$TEST-1234", confirm: false, error: "" })
+  assert.strictEqual(M.qrResult(cerr("camera-busy"), "camera").error, "The camera is in use by another app.")
+  assert.strictEqual(M.qrResult(cerr("no-camera"), "camera").error, "No main rear camera was found.")
+  assert.strictEqual(M.qrResult(cerr("camera"), "camera").error, "The camera couldn't start.")
+  assert.strictEqual(M.qrResult(cerr("no-qr"), "camera").error, "The camera saw no eSIM code. Try again in good light.")
+  assert.strictEqual(M.qrResult(cerr("several"), "camera").error, "More than one eSIM code was in view. Point the camera at just one.")
+  assert.strictEqual(M.qrResult(cerr("not-esim"), "camera").error, "That QR code isn't an eSIM code.")
+  assert.ok(/camera/.test(M.qrResult(cerr("unavailable"), "camera").error))
+  // Cancel, Escape or the back gesture in the viewfinder says nothing.
+  assert.deepStrictEqual(M.qrResult(cerr("cancelled"), "camera"), { ok: false, code: "", confirm: false, error: "" })
+  // A cancelled area says nothing; no answer or garbage is unreadable.
+  assert.deepStrictEqual(M.qrResult(err("cancelled"), "screen"), { ok: false, code: "", confirm: false, error: "" })
+  assert.strictEqual(M.qrResult("", "photo").error, "The image couldn't be read.")
+  assert.strictEqual(M.qrResult("garbage\n", "photo").error, "The image couldn't be read.")
 })
 
 let failed = 0

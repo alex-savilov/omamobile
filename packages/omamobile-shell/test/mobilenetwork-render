@@ -8,8 +8,9 @@
 # window a plain Item, and on PATH a stand-in omamobile-mobile-network that
 # answers status and the eSIM reads from made-up facts (placeholder AIDs,
 # example.com, tails 0000 and 9999). The sheets (Add, progress, preview,
-# result, delete) are set on the page directly. Runs inside the OWL
-# conformance container (tests/owl/Dockerfile):
+# result, delete) are set on the page directly; Add with and without the
+# QR buttons (status's esim.qr), and with them but no Camera. Runs inside the OWL conformance container
+# (tests/owl/Dockerfile):
 #
 #   docker run --rm --network none -u "$(id -u):$(id -g)" -v "$PWD:/src" \
 #     -v /usr/share/omarchy/themes:/themes:ro -v /usr/share/omarchy/shell:/omarchy-shell:ro \
@@ -79,7 +80,9 @@ status = {"installed": True, "running": True, "stage": "running", "carrier": "Ex
           "roaming": {"now": False, "allowed": True},
           "apn": {"in_use": "internet.example", "source": "carrier-database", "configured": "auto", "attach_in_use": "internet.example",
                   "attach_source": "same", "attach_configured": "auto"},
-          "voice": True, "sms": True, "modem": None, "esim": {"available": True}}
+          "voice": True, "sms": True, "modem": None, "esim": {"available": True, "qr": {"available": True, "screen": True, "camera": True}}}
+noqr = dict(status, esim={"available": True, "qr": {"available": False, "screen": False, "camera": False}})
+nocamera = dict(status, esim={"available": True, "qr": {"available": True, "screen": True, "camera": False}})
 off = dict(status, running=False, stage="", carrier="", registration="")
 def probe(**o):
     # omamobile-esim-helper's probe: modem is "on", "off", "refused" or "unsupported".
@@ -107,6 +110,10 @@ print(json.dumps({"out": out, "shots": [
     shot("esim-unsupported", *P, '{"page":"esim"}', facts(off, probe(modem="unsupported", euicc=None), {"event": "error", "stage": "modem", "code": "refused", "detail": "the modem is not on"}), want=[]),
     shot("esim-none", *P, '{"page":"esim"}', facts(status, probe(euicc=False), None), want=["Retry"]),
     shot("esim-add", *P, '{"page":"esim"}', facts(status, probe(), two), sheet="add", code="LPA:1$smdp.example.com$PLACEHOLDER-0000",
+         want=["Paste code", "Enter manually", "Camera", "Photo", "Screenshot", "Screen", "Download", "Cancel"]),
+    shot("esim-add-nocamera", *P, '{"page":"esim"}', facts(nocamera, probe(), two), sheet="add", code="LPA:1$smdp.example.com$PLACEHOLDER-0000",
+         want=["Paste code", "Enter manually", "Photo", "Screenshot", "Screen", "Download", "Cancel"]),
+    shot("esim-add-noqr", *P, '{"page":"esim"}', facts(noqr, probe(), two), sheet="add", code="LPA:1$smdp.example.com$PLACEHOLDER-0000",
          want=["Paste code", "Enter manually", "Download", "Cancel"]),
     shot("esim-progress", *P, '{"page":"esim"}', facts(status, probe(), two), sheet="progress", step=3, want=["Cancel"]),
     shot("esim-step7", *P, '{"page":"esim"}', facts(status, probe(), two), sheet="progress", step=7, want=["Cancel"]),
@@ -119,7 +126,7 @@ print(json.dumps({"out": out, "shots": [
     shot("esim-delete", *P, '{"page":"esim"}', facts(status, probe(), two), sheet="delete", profile=1, want=["Cancel", "Delete"]),
     shot("landscape-esim", *L, '{"page":"esim"}', facts(status, probe(), two), want=["Add eSIM"]),
     shot("landscape-add", *L, '{"page":"esim"}', facts(status, probe(), two), sheet="add", code="LPA:1$smdp.example.com$PLACEHOLDER-0000",
-         want=["Download", "Cancel"]),
+         want=["Camera", "Photo", "Screenshot", "Screen", "Download", "Cancel"]),
 ]}))
 PY
 nshots=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["shots"]))' "$h/job.json")
@@ -191,7 +198,18 @@ for name, g in geo.items():
     if name == "esim-step7":
         c = [b for b in buttons if b["label"] == "Cancel"]
         check(name + ": no cancel once the chip is written", len(c) == 1 and c[0]["enabled"] is False, json.dumps(c))
-    if name.endswith("-add"):
+    if name == "esim-add-noqr":
+        check(name + ": no QR button without zbarimg", not any(l in labels for l in ("Camera", "Photo", "Screenshot", "Screen")), json.dumps(labels))
+    if name == "esim-add-nocamera":
+        check(name + ": no Camera button without the camera scan", "Camera" not in labels, json.dumps(labels))
+    if name in ("esim-add", "landscape-add"):
+        # Four QR buttons: two rows of two upright, one row on its side,
+        # each wide enough for its label.
+        q = [b for b in buttons if b["label"] in ("Camera", "Photo", "Screenshot", "Screen")]
+        rows = 2 if name == "esim-add" else 1
+        check(name + ": four QR buttons in %d row(s), none cut" % rows, len(q) == 4 and len({b["y"] for b in q}) == rows and
+              all(b["w"] >= 140 for b in q), json.dumps(q))
+    if name.endswith("-add") or name.endswith("-add-noqr"):
         f = parts.get("esimCode")
         check(name + ": the code field is on the sheet, masked", f is not None and inside(f, parts.get("esimSheet", screen), 1) and g.get("codeMasked") is True, json.dumps([f, g.get("codeMasked")]))
 sys.exit(0 if ok else 1)

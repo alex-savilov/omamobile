@@ -310,11 +310,11 @@ class EsimCli(unittest.TestCase):
     def test_available(self):
         r = self.run_tool('esim', 'available')
         self.assertEqual((r.returncode, json.loads(r.stdout)), (0, dict(available=True)))
-        self.assertEqual(json.loads(self.run_tool('status').stdout)['esim'], dict(available=True))
+        self.assertEqual(json.loads(self.run_tool('status').stdout)['esim']['available'], True)
         self.helper.chmod(0o644)
         r = self.run_tool('esim', 'available')
         self.assertEqual((r.returncode, json.loads(r.stdout)), (1, dict(available=False)))
-        self.assertEqual(json.loads(self.run_tool('status').stdout)['esim'], dict(available=False))
+        self.assertEqual(json.loads(self.run_tool('status').stdout)['esim']['available'], False)
         r = self.run_tool('esim', 'list')
         self.assertEqual(r.returncode, 1)
         self.assertEqual(self.events(r.stdout)[0]['code'], 'unavailable')

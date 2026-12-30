@@ -5,10 +5,12 @@ import qs.Commons as Commons
 import qs.Ui
 
 // A button on the Mobile network and eSIM pages: the accent fill for the
-// primary action, urgent text for a destructive one (the eSIM Delete).
+// primary action, urgent text for a destructive one (the eSIM Delete); an
+// optional glyph before the label (the QR buttons), not part of its name.
 BorderSurface {
   id: actionItem
   property string label: ""
+  property string glyph: ""
   property bool primary: false
   property bool danger: false
   property color foreground: Commons.Color.popups.text
@@ -29,7 +31,7 @@ BorderSurface {
     width: parent.width - Style.spacing.lg * 2
     horizontalAlignment: Text.AlignHCenter
     textFormat: Text.PlainText
-    text: actionItem.label
+    text: (actionItem.glyph !== "" ? actionItem.glyph + " " : "") + actionItem.label
     color: actionItem.danger && actionItem.enabled ? Commons.Color.urgent
       : actionItem.primary ? Commons.Color.accent : actionItem.foreground
     font.family: Style.font.family

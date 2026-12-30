@@ -329,7 +329,10 @@ function freeSpace(data) {
 // (its error event), denied (a read was refused)}.
 function esimView(probe, list, ui) {
   var u = ui || {}
-  var base = { list: list || [], readOnly: true, restart: !!(probe && probe.restart),
+  // A restart only helps once sitd uses the eUICC: until then the profile
+  // gives no service after one either, so the page asks for none.
+  var base = { list: list || [], readOnly: true,
+               restart: !!(probe && probe.restart && !probe.noService),
                note: !!(probe && probe.noService) }
   function v(state, title, body, extra) {
     var out = Object.assign({}, base, { state: state, title: title, body: body || "" })
@@ -431,6 +434,66 @@ function previewText(p) {
   return parts.join(" · ") || "eSIM profile"
 }
 
+// ---------------------------------------------------------------- QR codes
+
+// The Add sheet's QR buttons run `omamobile-mobile-network esim qr SOURCE`
+// (photo: the newest photo in Pictures/Camera; screenshot: the newest
+// screenshot; screen: an area the owner drags over; camera: the main rear
+// camera's live view, omamobile-qr-camera). The relay prints one line:
+// {"event": "qr", "activation": "LPA:..."} or an error with a code.
+var QR_SOURCES = ["photo", "screenshot", "screen", "camera"]
+
+function qrArgv(source) { return ["omamobile-mobile-network", "esim", "qr", String(source)] }
+
+// status.esim.qr as the buttons to show: none without zbarimg, Screen only
+// with grim and slurp too, Camera only where the relay found the camera
+// scan's libraries and a back camera.
+function qrTools(status) {
+  var q = status && status.esim && status.esim.qr
+  var zbar = !!q && q.available === true
+  return { available: zbar, screen: zbar && q.screen === true, camera: zbar && q.camera === true }
+}
+
+// How many QR buttons show (Photo and Screenshot always, with the row).
+function qrCount(tools) {
+  if (!tools || !tools.available) return 0
+  return 2 + (tools.screen ? 1 : 0) + (tools.camera ? 1 : 0)
+}
+
+var QR_ERRORS = {
+  "no-qr": { photo: "No QR code found in the newest photo.", screenshot: "No QR code found in the newest screenshot.",
+             screen: "No QR code found in that area.", camera: "The camera saw no eSIM code. Try again in good light." },
+  "no-image": { photo: "No photo yet in the Camera folder.", screenshot: "No screenshot yet in the Screenshots folder." },
+  "not-esim": "That QR code isn't an eSIM code.",
+  "several": { photo: "That image has more than one eSIM code. Use Screen and drag over the one you want.",
+               camera: "More than one eSIM code was in view. Point the camera at just one." },
+  "unreadable": "The image couldn't be read.",
+  "capture": "The screen couldn't be captured.",
+  "unavailable": "QR scanning needs zbar (and grim and slurp for the screen, libcamera's GStreamer plugin for the camera).",
+  "camera-busy": "The camera is in use by another app.",
+  "no-camera": "No main rear camera was found.",
+  "camera": "The camera couldn't start."
+}
+
+// The relay's answer as {ok, code, confirm, error}: ok only for a code that
+// passes parseActivationCode; error "" for a cancelled screen scan. The
+// error texts never quote what was decoded.
+function qrResult(text, source) {
+  var lines = String(text || "").split("\n")
+  var e = null
+  for (var i = lines.length - 1; i >= 0 && !e; i--) if (lines[i].trim() !== "") e = parseEvent(lines[i])
+  if (e && e.event === "qr") {
+    var p = parseActivationCode(e.activation)
+    if (p.ok) return { ok: true, code: p.code, confirm: p.confirm, error: "" }
+    return { ok: false, code: "", confirm: false, error: QR_ERRORS["not-esim"] }
+  }
+  var code = e && e.event === "error" ? e.code : "unreadable"
+  if (code === "cancelled") return { ok: false, code: "", confirm: false, error: "" }
+  var m = QR_ERRORS[code] || QR_ERRORS.unreadable
+  if (typeof m === "object") m = m[source] || m.photo
+  return { ok: false, code: "", confirm: false, error: m }
+}
+
 if (typeof module !== "undefined") {
   module.exports = { STATUS_ARGV: STATUS_ARGV, REBOOT_ARGV: REBOOT_ARGV, parseJson: parseJson,
                      dataArgv: dataArgv, roamingArgv: roamingArgv, apnArgv: apnArgv, attachArgv: attachArgv, apnValue: apnValue,
@@ -443,5 +506,6 @@ if (typeof module !== "undefined") {
                      profiles: profiles, profileTitle: profileTitle, profileSubtitle: profileSubtitle,
                      freeSpace: freeSpace, esimView: esimView, esimSummary: esimSummary,
                      stepLabel: stepLabel, stepList: stepList, errorText: errorText, permissionRefused: permissionRefused, offerWifi: offerWifi,
-                     previewText: previewText }
+                     previewText: previewText, QR_SOURCES: QR_SOURCES, qrArgv: qrArgv, qrTools: qrTools, qrCount: qrCount,
+                     qrResult: qrResult }
 }

@@ -23,7 +23,7 @@ logical at scale 3).
 | `omamobile.voice` | `panel` (keepLoaded) | The voice bar, through Voxtype: hold the pill, or the keyboard's Mic key; it types, sends to an agent, or asks it |
 | `omamobile.access` | `panel` (keepLoaded) | The permission sheet: xdg-desktop-portal's "Allow Camera to use the camera?", in place of GTK's desktop dialog |
 | `omamobile.back` | `panel` (keepLoaded) | The back gesture: swipe in from the left or right edge for Escape; an app at its top level then asks for home (`omamobile-home`) |
-| `omamobile.mobilenetwork` | `panel` (keepLoaded) | The Mobile network page: carrier, signal, mobile data, data roaming, the APN and (under Advanced) the attach APN, the SIM PIN lock, and the eSIM page (profiles on the eSIM chip: add, on and off, rename, delete); Setup > Mobile network or the Mobile data tile's chevron. "No modem" without the modem stack (docs/TELEPHONY-APPS-PLAN.md 7.6) |
+| `omamobile.mobilenetwork` | `panel` (keepLoaded) | The Mobile network page: carrier, signal, mobile data, data roaming, the APN and (under Advanced) the attach APN, the SIM PIN lock, and the eSIM page (profiles on the eSIM chip: add from a code or its QR code, read live by the main camera or from a photo, a screenshot or the screen, on and off, rename, delete); Setup > Mobile network or the Mobile data tile's chevron. "No modem" without the modem stack (docs/TELEPHONY-APPS-PLAN.md 7.6) |
 | lockpad | none | Not built; see [Lock screen](#lock-screen-pin-pad) for why and what upstream needs |
 
 ## Enabling
@@ -415,6 +415,74 @@ modem isn't checked, or whose modem service is masked or missing) the page
 and the SIM line say "Not available on this phone" and offer nothing. A
 change asked for while a read still runs waits for that read to end, so it
 never meets the helper's lock after the PIN.
+
+Add eSIM takes the code pasted, typed or from a QR code. The QR row
+(`omamobile-mobile-network esim qr photo|screenshot|screen|camera`, no helper and
+no PIN) shows only where `zbarimg` is on PATH (`status`'s `esim.qr`):
+**Photo** decodes the newest image in `$(xdg-user-dir PICTURES)/Camera`,
+where the Camera app (omacam) saves; **Screenshot** the newest one in
+Omarchy's screenshot folder (`$OMASNAP_SCREENSHOT_DIR`,
+`$OMARCHY_SCREENSHOT_DIR`, `Pictures/Screenshots`, then `Pictures`); and
+**Screen**, only with grim and slurp, hides the window so the owner can drag
+over a QR code shown in an email or a web page (a tap cancels): grim's PNG
+of the area goes to zbarimg's stdin through the relay's memory and never to
+a file, as in Omarchy's `omarchy-capture-qr`. zbarimg runs with `--nodbus`
+(zbar can otherwise send what it decoded over D-Bus), for QR codes only.
+Closing the page or cancelling the sheet stops the relay with SIGTERM, and
+it kills whichever of slurp, grim or zbarimg is running first. The relay
+prints only the image's one `LPA:` code, on its stdout to the page, and the
+page fills the hidden field only with a code that passes
+`parseActivationCode`. An image with two different eSIM codes (a carrier's
+email for two lines) gets "That image has more than one eSIM code. Use
+Screen and drag over the one you want.", since zbar's order isn't reading
+order and the codes are usually single-use; a QR code that isn't an eSIM
+code ("That QR code isn't an eSIM code."), an image with no QR code and an
+unreadable image each get one line too, and nothing decoded goes to stderr,
+a log or the journal. A file picker is left out: the shell
+has no file-choosing pattern of its own yet (the portal's chooser serves
+apps).
+
+**Camera** (`esim qr camera`) reads the code live from the main rear camera:
+the relay runs `omamobile-qr-camera` (bin/), the page steps aside as for
+Screen, and the helper's viewfinder is an ordinary GTK 4 window, maximized
+by the phone's rules like any app (no rule of its own), with a hint line and
+Cancel; Escape, the back gesture and closing the window cancel too. It
+streams from libcamerasrc (continuous autofocus, 1024x768), turns the view
+upright from libcamera's Rotation, and decodes at most four GRAY8 frames a
+second with libzbar in its own memory (QR codes only; no zbarimg, no file,
+no D-Bus). The first frame with exactly one eSIM code ends it: the camera is
+released, the lens parked, and the code goes to the relay's pipe, which puts
+it through the same eSIM check as zbarimg's. A QR code that isn't an eSIM
+code ("That QR code isn't an eSIM code.") or two codes in view ("More than one
+eSIM code is in view. Point at just one.") only change the hint, and the scan
+goes on; neither is printed or logged. The camera is never picked by number:
+on the Pixel 7 Pro it is the S5KGN1 (libcamera's `Model`) and nothing else,
+so without it the page says "No main rear camera was found."; elsewhere the
+back camera with a focus lens (DT `lens-focus`) and the largest sensor. A
+camera another app holds (omacam) gets "The camera is in use by another
+app." and nothing is touched; 120 s without a code gets "The camera saw no
+eSIM code. Try again in good light.". The main camera's AK7375 lens stays
+where autofocus left it once the stream ends (WirePlumber holds its subdev,
+so it isn't powered down), and libcamera's manual `LensPosition` set during
+the stream didn't reach it on this phone, so the helper parks it after the
+release through its V4L2 subdev (the one the sensor's `lens-focus` names, by
+phandle, and only an `ak7375`): `focus_absolute` down 64 codes every 2 ms to
+0, never one jump. A stop from the page (SIGTERM, SIGHUP) gives the helper 3 s
+to release and park before it is killed; a relay killed outright sends it
+SIGTERM as its parent-death signal, and its stdout hanging up ends it as
+cancelled. The window holds an idle inhibitor (Wayland's, through
+GtkApplication; logind's off Wayland), so the shell's 60 s lock doesn't come
+up over a live camera, and a window out of sight for 5 s (the lock or another
+app took the keyboard, the screen went off, it was unmapped or suspended)
+ends the scan as cancelled. The button shows where `status`'s
+`esim.qr.camera` is true: the helper on PATH, libzbar, GStreamer's libcamera
+(`gst-plugin-libcamera`, an optional dependency the root image installs) and
+videoflip plugins, GTK 4's typelib and a bound back camera sensor (a V4L2
+subdev whose DT node says `orientation` 1), file checks only.
+`omamobile-qr-camera --which` prints the camera it would open; `--headless
+--timeout 8` streams with no window and prints frame and decode counts and
+the lens before and after (never what it decoded) on stderr. Four QR buttons
+take two rows of two upright, one row on the phone's side.
 
 `shell call omamobile.mobilenetwork snapshot ''` adds `page` and `esim`
 (state, sheet, profile counts, restart): no AIDs, names or digits.

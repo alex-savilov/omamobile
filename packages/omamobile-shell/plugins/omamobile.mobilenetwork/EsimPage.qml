@@ -13,7 +13,9 @@ import "Readable.js" as Readable
 // The eSIM page, a page of the Mobile network panel (MobileNetwork.qml
 // shows it in its own window, so the activation code's field keeps the
 // panel's on-screen keyboard handling): the profiles on the eSIM chip,
-// Add eSIM (a carrier's activation code, pasted or typed), and per profile
+// Add eSIM (a carrier's activation code, pasted, typed or read from a QR
+// code by the main rear camera, in the newest photo, the newest screenshot
+// or an area of the screen), and per profile
 // on and off, Rename and Delete. Opened from the SIM line on Mobile
 // network, the Mobile data tile with no modem, or
 // `omarchy-shell shell summon omamobile.mobilenetwork '{"page":"esim"}'`.
@@ -24,7 +26,14 @@ import "Readable.js" as Readable
 // delete ask for the owner's PIN (polkit). The helper's events come back as
 // JSON lines on stdout; what the page answers (the activation code, the
 // preview's answer, a cancel, the delete confirmation, the new name) goes
-// to the helper's stdin as JSON lines, never on a command line here. probe
+// to the helper's stdin as JSON lines, never on a command line here. The QR
+// buttons (hidden without zbarimg; Screen without grim and slurp; Camera
+// without the camera scan's libraries or a back camera) run
+// `omamobile-mobile-network esim qr SOURCE`, which prints the code for the
+// field and nothing else; the page fills the field only with a code that
+// passes the model's check, and logs nothing. While Screen or Camera runs,
+// the window steps aside (capturing) so the owner can drag over a QR code in
+// an email or a web page, or see the camera's viewfinder window. probe
 // runs when the page opens and every 3 s while it shows and nothing else
 // runs; list when it opens and after every change.
 //
@@ -40,6 +49,8 @@ Item {
 
   // Set by MobileNetwork.qml.
   property bool active: false
+  // Model.qrTools(status): the QR buttons this phone can use.
+  property var qr: ({ available: false, screen: false, camera: false })
   signal backRequested()
   signal closeRequested()
   // "Turn on the modem": the Modem switch on Mobile network.
@@ -84,6 +95,9 @@ Item {
   property bool actionPending: false
   readonly property bool acting: actionProc.running || page.actionPending
   readonly property bool downloading: page.acting && actionProc.verb === "download"
+  // Screen's area picker or Camera's viewfinder runs: MobileNetwork.qml
+  // hides the window meanwhile.
+  readonly property bool capturing: qrProc.running && (qrProc.source === "screen" || qrProc.source === "camera")
 
   readonly property int touchSize: Math.max(44, Style.space(48))
   readonly property int pad: Style.spacing.panelPadding
@@ -106,6 +120,7 @@ Item {
   // is "Don't install", a download before the chip's step is cancelled, a
   // later one is left to finish, and what was typed is dropped.
   function closing() {
+    if (qrProc.running) qrProc.running = false
     if (sheet === "preview") answerPreview(false)
     else if (downloading) cancelDownload()
     if (!page.acting) sheet = ""
@@ -280,8 +295,8 @@ Item {
       page.messageError = false
       page.message = verb === "delete" ? "Deleted."
         : verb === "nickname" ? "Renamed."
-        : verb === "enable" ? "Turned on. Restart to use it."
-        : verb === "disable" ? "Turned off. Restart to use the change." : ""
+        : verb === "enable" ? (page.view.note === true ? "Turned on. It gives service once the mobile network supports the eSIM." : "Turned on. Restart to use it.")
+        : verb === "disable" ? (page.view.note === true ? "Turned off." : "Turned off. Restart to use the change.") : ""
       if (page.sheet === "rename" || page.sheet === "delete") page.sheet = ""
       return
     }
@@ -420,6 +435,7 @@ Item {
     if (sheet === "preview") { answerPreview(false); return }
     if (sheet === "progress") { cancelDownload(); return }
     if (page.acting && (sheet === "rename" || sheet === "delete")) return
+    if (qrProc.running) qrProc.running = false
     sheet = ""
     sheetError = ""
     clearFields()
@@ -446,6 +462,39 @@ Item {
       var p = Model.parseActivationCode(codeField.text)
       page.sheetError = codeField.text === "" ? "The clipboard has no text." : p.ok ? "" : p.error
       if (p.ok && p.confirm) page.wantConfirmation = true
+    }
+  }
+
+  // A QR code: the relay decodes it (see the header) and prints one line;
+  // only a code that passes parseActivationCode reaches the hidden field,
+  // and only while the Add sheet is still the one showing.
+  function scanQr(source) {
+    if (qrProc.running || pasteProc.running || sheet !== "add" || !qr.available) return
+    if (source === "screen" && !qr.screen) return
+    if (source === "camera" && !qr.camera) return
+    sheetError = ""
+    codeField.focus = false
+    confirmField.focus = false
+    qrProc.source = source
+    qrProc.command = Model.qrArgv(source)
+    qrProc.running = true
+  }
+
+  Process {
+    id: qrProc
+    property string source: ""
+    stdout: StdioCollector { id: qrOut; waitForEnd: true }
+    onExited: {
+      var r = Model.qrResult(qrOut.text, qrProc.source)
+      qrProc.source = ""
+      if (page.sheet !== "add" || !page.active) return
+      if (r.ok) {
+        codeField.text = r.code
+        page.sheetError = ""
+        if (r.confirm) page.wantConfirmation = true
+      } else {
+        page.sheetError = r.error
+      }
     }
   }
 
@@ -752,6 +801,73 @@ Item {
           width: (parent.width - parent.spacing) / 2
           label: "Enter manually"
           onTapped: codeField.forceActiveFocus()
+        }
+      }
+
+      // ---------- add: a QR code, only where zbarimg is (status.esim.qr)
+      Text {
+        width: parent.width
+        visible: page.sheet === "add" && page.qr.available && page.height >= 640
+        textFormat: Text.PlainText
+        text: page.qr.camera ? "Or scan the carrier's QR code: Camera reads it live."
+            : page.qr.screen ? "Or scan the carrier's QR code. For Screen, drag over the code; a tap cancels."
+            : "Or scan the carrier's QR code."
+        color: page.foreground
+        opacity: 0.7
+        font.family: Style.font.family
+        font.pixelSize: Readable.px(Style.font.caption)
+        wrapMode: Text.Wrap
+      }
+
+      // Four buttons don't fit one row at 480 px ("Screenshot" was cut):
+      // two rows of two then, Camera first; on its side, one row.
+      Grid {
+        id: qrRow
+        objectName: "esimQr"
+        visible: page.sheet === "add" && page.qr.available
+        width: parent.width
+        height: visible ? implicitHeight : 0
+        spacing: Style.spacing.lg
+        readonly property int count: Model.qrCount(page.qr)
+        columns: count > 3 && (width - spacing * 3) / 4 < page.touchSize * 3 ? 2 : Math.max(1, count)
+        readonly property real cell: (width - spacing * (columns - 1)) / columns
+
+        SheetAction {
+          visible: page.qr.camera
+          width: qrRow.cell
+          glyph: "󰄀"
+          label: "Camera"
+          Accessible.name: "Scan QR with the camera"
+          enabled: !qrProc.running && !pasteProc.running
+          onTapped: page.scanQr("camera")
+        }
+
+        SheetAction {
+          width: qrRow.cell
+          glyph: "󰐲"
+          label: "Photo"
+          Accessible.name: "Scan QR from the newest photo"
+          enabled: !qrProc.running && !pasteProc.running
+          onTapped: page.scanQr("photo")
+        }
+
+        SheetAction {
+          width: qrRow.cell
+          glyph: "󰐲"
+          label: "Screenshot"
+          Accessible.name: "Scan QR from the newest screenshot"
+          enabled: !qrProc.running && !pasteProc.running
+          onTapped: page.scanQr("screenshot")
+        }
+
+        SheetAction {
+          visible: page.qr.screen
+          width: qrRow.cell
+          glyph: "󰐲"
+          label: "Screen"
+          Accessible.name: "Scan QR from the screen"
+          enabled: !qrProc.running && !pasteProc.running
+          onTapped: page.scanQr("screen")
         }
       }
 

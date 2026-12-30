@@ -233,7 +233,11 @@ Item {
   PanelWindow {
     id: sheetWindow
 
-    visible: root.opened || root.reveal > 0
+    // Hidden while the eSIM page's Screen scan lets the owner drag over a
+    // QR code on what is underneath (slurp, then grim), and while its Camera
+    // scan's viewfinder (omamobile-qr-camera, an ordinary window under this
+    // layer) is up.
+    visible: (root.opened || root.reveal > 0) && !esimPage.capturing
     anchors { top: true; bottom: true; left: true; right: true }
     exclusionMode: ExclusionMode.Normal
     color: "transparent"
@@ -279,6 +283,7 @@ Item {
         anchors.bottomMargin: card.contentBottomInset
         anchors.leftMargin: card.contentLeftInset
         visible: root.pageName === "esim"
+        qr: Model.qrTools(root.status)
         z: 1
         onBackRequested: root.showMain()
         onCloseRequested: root.dismiss()
