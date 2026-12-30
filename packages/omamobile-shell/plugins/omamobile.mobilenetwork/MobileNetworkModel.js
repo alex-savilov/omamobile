@@ -410,8 +410,7 @@ var ERRORS = {
   "invalid": "The eSIM helper refused the request.",
   "refused": "Not changed (permission refused)",
   "lpac": "The eSIM tool gave an unexpected answer.",
-  "unavailable": "The eSIM helper isn't installed.",
-  "enabled": "Turn the profile off first."
+  "unavailable": "The eSIM helper isn't installed."
 }
 
 // polkit said no (the relay's {"stage": "auth", "code": "refused"}); the
