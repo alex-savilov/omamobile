@@ -3746,7 +3746,7 @@ copy in /tmp, not installed):**
     1080p stream and converge. The front camera, with a ceiling light in
     view, held its exposure, the light's glow counting as highlights.
 
-**CAM5.4, the eSIM page's Camera QR scan (2026-12-14, `7.3.0-rc6-omamobile-g00860bdedea4`, omamobile-shell 0.2.179):**
+**CAM5.4, the eSIM page's Camera QR scan (2026-12-14, `7.3.0-rc6-omamobile-g00860bdedea4`, omamobile-shell 0.2.215 as a local build then numbered 0.2.179):**
 `omamobile-qr-camera` streams the main camera (S5KGN1, libcamerasrc with
 continuous AF, 1024x768) until it reads one eSIM code.
 - **The lens stays where AF left it.** The main camera's AK7375 read
