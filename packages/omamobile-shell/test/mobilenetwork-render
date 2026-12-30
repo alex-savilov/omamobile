@@ -103,7 +103,7 @@ P, L = (480, 1040), (1040, 480)
 print(json.dumps({"out": out, "shots": [
     shot("main", *P, "{}", facts(status, probe(), two), want=["Save"]),
     shot("main-off", *P, "{}", facts(off, probe(), two), want=[]),
-    shot("esim-profiles", *P, '{"page":"esim"}', facts(status, probe(restart_needed=True), two), want=["Add eSIM", "Restart"]),
+    shot("esim-profiles", *P, '{"page":"esim"}', facts(status, probe(restart_needed=True, sitd_esim_slot=True), two), want=["Add eSIM", "Restart"]),
     shot("esim-empty", *P, '{"page":"esim"}', facts(status, probe(), none), want=["Add eSIM"]),
     shot("esim-busy-sitd", *P, '{"page":"esim"}', facts(status, probe(busy="sitd", sitd_esim_slot=True), {"event": "busy", "by": "sitd"}), want=[]),
     shot("esim-modem-off", *P, '{"page":"esim"}', facts(off, probe(modem="off"), None), want=["Modem switch"]),
