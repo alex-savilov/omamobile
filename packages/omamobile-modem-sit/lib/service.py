@@ -322,6 +322,10 @@ def reset_indication(packet):
 
 
 class Service:
+    # Class default, so a Service made without __init__ (the tests'
+    # Service.__new__) still answers dispatch's no-SIM check.
+    sim_wait = False
+
     def __init__(self, client, db, settings=None):
         self.client = client
         self.db = db
