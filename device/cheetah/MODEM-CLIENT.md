@@ -102,7 +102,7 @@ data only (status `ims: failed`; calls and SMS refused until a later
 registration indication), unless `ims_required = yes`.
 
 No SIM by `sim_timeout` (an empty tray, or an eUICC on sitd's stack with
-no profile enabled) is no failure (0.3.68): `sim_timeout` then only ends
+no profile enabled) is no failure (0.3.71): `sim_timeout` then only ends
 step 1's wait, and sitd logs one line, tells systemd it is ready
 ("waiting for a SIM"), serves status (`sim: absent`, `waiting_for_sim:
 true`) and refuses dial, SMS and radio requests. It reads GET_SIM_STATUS
