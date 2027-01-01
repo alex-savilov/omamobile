@@ -3876,7 +3876,7 @@ modem registered and a ping over `rmnet` after each, no UFS line) and M6.5
 (a day of use with the modem up). Then DEVICES' Suspend cell moves to
 "works".
 
-## 8. E1: the eSIM page's helper, read-only on the phone (`omamobile-modem-sit` 0.3.69)
+## 8. E1: the eSIM page's helper, read-only on the phone (`omamobile-modem-sit` 0.3.70)
 
 `omamobile-esim-helper` is the root side of the shell's coming eSIM page
 (the package README has the protocol). Before the page exists, its read
