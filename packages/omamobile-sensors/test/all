@@ -182,6 +182,50 @@ assert optional == [os.environ['OMAMOBILE_SENSORS_LOCAL_REGISTRY']], optional   
 PY
 pass "registry: stock scripts, factory calibration, then the owner's scripts"
 
+# A debugfs that hangs on persist is given up on: the start goes on without the
+# calibration (the unit has no start timeout to end it).
+mkdir -p "$tmp/hang-bin" "$tmp/hang-cal" "$tmp/slow-cal"
+printf '#!/bin/sh\nexec sleep 30\n' > "$tmp/hang-bin/debugfs"
+chmod +x "$tmp/hang-bin/debugfs"
+PATH="$tmp/hang-bin:$PATH" PYTHONPATH=lib python3 - "$tmp" <<'PY' || fail "debugfs timeout"
+import io, os, sys, time, contextlib
+tmp = sys.argv[1]
+import usf_backend as b
+b.persist_device = lambda: '/dev/fake-persist'
+b.DEBUGFS_TIMEOUT_S = 0.3
+err = io.StringIO()
+start = time.monotonic()
+with contextlib.redirect_stderr(err):
+    b.factory_calibration(os.path.join(tmp, 'hang-cal'))
+took = time.monotonic() - start
+assert took < 5, took
+assert 'took over 0.3 s' in err.getvalue(), err.getvalue()
+assert os.listdir(os.path.join(tmp, 'hang-cal')) == []
+PY
+# The listing answers, the first script's read hangs: the reads stop there.
+cat > "$tmp/hang-bin/debugfs" <<'SH'
+#!/bin/sh
+case $2 in
+  ls*) echo 'a.reg b.reg' ;;
+  *) exec sleep 30 ;;
+esac
+SH
+PATH="$tmp/hang-bin:$PATH" PYTHONPATH=lib python3 - "$tmp" <<'PY' || fail "debugfs timeout on a read"
+import io, os, sys, time, contextlib
+tmp = sys.argv[1]
+import usf_backend as b
+b.persist_device = lambda: '/dev/fake-persist'
+b.DEBUGFS_TIMEOUT_S = 0.3
+err = io.StringIO()
+start = time.monotonic()
+with contextlib.redirect_stderr(err):
+    b.factory_calibration(os.path.join(tmp, 'slow-cal'))
+assert time.monotonic() - start < 5
+assert 'on a.reg' in err.getvalue(), err.getvalue()
+assert os.listdir(os.path.join(tmp, 'slow-cal')) == []
+PY
+pass "debugfs that hangs on persist: calibration skipped, start goes on"
+
 # A refused owner script is logged and skipped; the load still ends loaded=1.
 # A refusal in a stock directory still raises (those values are needed).
 PYTHONPATH=lib python3 - "$tmp" <<'PY' || fail "owner registry failure is skipped"

@@ -15,6 +15,8 @@
 # got the name. Type=exec has no such timeout: what stops a stuck start is
 # that every request to the AoC times out (usf.py: 5 s, 10 s for a registry
 # script) and raises, the proxy exits, and Restart=on-failure starts it again.
+# debugfs reading persist's calibration gives up after
+# usf_backend.DEBUGFS_TIMEOUT_S too, and the start goes on without it.
 [Unit]
 Description=Sensor proxy for the AoC's sensors (net.hadess.SensorProxy)
 Requires=omamobile-aoc.service dbus.socket

@@ -46,6 +46,10 @@ LOCAL_REGISTRY = os.environ.get('OMAMOBILE_SENSORS_LOCAL_REGISTRY', '/etc/omamob
 # firmware load (omamobile-aoc-start's marker) before loading the registry.
 AOC_LOADED_MARKER = '/run/omamobile/aoc-firmware-loaded'
 AOC_SETTLE_S = float(os.environ.get('OMAMOBILE_AOC_SETTLE_S', '15'))
+# Each debugfs read of persist's calibration. The unit has no start timeout
+# (Type=exec), so a debugfs that hangs on the block device must not hold the
+# start: past this the calibration is skipped, as when debugfs is missing.
+DEBUGFS_TIMEOUT_S = 10
 SENSOR_ORIENTATION = 24      # fused azimuth, pitch, roll in degrees
 # Google's lux for automatic brightness, from the TMD3719 under the panel: a
 # reading a second, which follows the room and not the panel's own light.
@@ -197,15 +201,24 @@ def factory_calibration(target):
         return
     try:
         listing = subprocess.run(['debugfs', '-R', f'ls {PERSIST_REGISTRY}', dev],
-                                 capture_output=True, text=True).stdout
+                                 capture_output=True, text=True,
+                                 timeout=DEBUGFS_TIMEOUT_S).stdout
     except OSError:
         log('no debugfs (e2fsprogs): factory sensor calibration not loaded')
+        return
+    except subprocess.TimeoutExpired:
+        log(f'debugfs took over {DEBUGFS_TIMEOUT_S} s: factory sensor calibration not loaded')
         return
     for name in listing.split():
         if not name.endswith('.reg'):
             continue
-        data = subprocess.run(['debugfs', '-R', f'cat {PERSIST_REGISTRY}/{name}', dev],
-                              capture_output=True).stdout
+        try:
+            data = subprocess.run(['debugfs', '-R', f'cat {PERSIST_REGISTRY}/{name}', dev],
+                                  capture_output=True, timeout=DEBUGFS_TIMEOUT_S).stdout
+        except subprocess.TimeoutExpired:
+            log(f'debugfs took over {DEBUGFS_TIMEOUT_S} s on {name}: '
+                'the rest of the factory sensor calibration not loaded')
+            return
         if data:
             with open(os.path.join(target, name), 'wb') as f:
                 f.write(data)
