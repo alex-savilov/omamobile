@@ -49,6 +49,7 @@ import data_call
 from data_call import paths as bearer_paths
 from ims import REGISTRATION, record_registration
 from inbox import persist_sms
+from sdnotify import notify
 from sit import Sit, ModemError
 from sms_codec import submit, received_pdu, number
 import carrier_manifest
@@ -190,10 +191,23 @@ def database(path):
     for table in ('received', 'parts'):
         if 'data' not in {c[1] for c in db.execute(f'PRAGMA table_info({table})')}:
             db.execute(f"ALTER TABLE {table} ADD COLUMN data TEXT NOT NULL DEFAULT ''")
+    # The bytes of a Unicode part, as hex.
+    if 'utf16' not in {c[1] for c in db.execute('PRAGMA table_info(parts)')}:
+        db.execute("ALTER TABLE parts ADD COLUMN utf16 TEXT NOT NULL DEFAULT ''")
     # A request interrupted by a process restart must never be retried blindly.
     db.execute("UPDATE outgoing SET state='unknown', error='Delivery uncertain after service restart; check with the recipient' WHERE state='sending'")
     db.commit()
     return db
+
+
+def join_text(parts):
+    """The text of a long SMS. A sender may cut an emoji (two UTF-16 units)
+    between two parts, so all-Unicode parts are joined as bytes, then decoded.
+    Not with a part of odd length (it would shift all that follow) or one
+    stored before its bytes were kept."""
+    if all(p['utf16'] and len(p['utf16']) % 4 == 0 for p in parts):
+        return bytes.fromhex(''.join(p['utf16'] for p in parts)).decode('utf-16-be', errors='replace')
+    return ''.join(p['text'] for p in parts)
 
 
 def sms_digest(number, timestamp, concat, text, data):
@@ -488,19 +502,20 @@ class Service:
                 return
             concat = sms.pop('concat')
             data = sms.pop('data').hex()
+            utf16 = sms.pop('utf16').hex()
             sms.pop('port')
             digest = sms_digest(sms['number'], sms['timestamp'], concat, sms['text'], data)
             if self.db.execute('SELECT 1 FROM shown WHERE digest=?', (digest,)).fetchone():
                 print('SMS delivered again; already shown', flush=True)
             elif concat:
                 ref, total, seq = concat
-                self.db.execute('INSERT OR IGNORE INTO parts(id,sender,reference,total,seq,text,timestamp,received,data) VALUES (?,?,?,?,?,?,?,?,?)',
-                                (key, sms['number'], ref, total, seq, sms['text'], sms['timestamp'], time.time(), data))
+                self.db.execute('INSERT OR IGNORE INTO parts(id,sender,reference,total,seq,text,timestamp,received,data,utf16) VALUES (?,?,?,?,?,?,?,?,?,?)',
+                                (key, sms['number'], ref, total, seq, sms['text'], sms['timestamp'], time.time(), data, utf16))
                 parts = self.db.execute('SELECT * FROM parts WHERE sender=? AND reference=? AND total=? AND received>? ORDER BY received',
                                         (sms['number'], ref, total, time.time()-86400)).fetchall()
                 by_seq = {p['seq']: p for p in parts}
                 if len(by_seq) == total:
-                    sms['text'] = ''.join(by_seq[i]['text'] for i in range(1, total+1))
+                    sms['text'] = join_text([by_seq[i] for i in range(1, total+1)])
                     data = ''.join(by_seq[i]['data'] for i in range(1, total+1))
                     sms['timestamp'] = by_seq[1]['timestamp']
                     self.db.execute('INSERT OR IGNORE INTO received(id,number,text,timestamp,data) VALUES (?,?,?,?,?)',
@@ -1208,18 +1223,6 @@ def allowed_uids(group):
     return uids, entry.gr_gid
 
 
-def notify(message):
-    """sd_notify without libsystemd."""
-    target = os.environ.get('NOTIFY_SOCKET')
-    if not target:
-        return
-    if target.startswith('@'):
-        target = '\0' + target[1:]
-    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
-        sock.connect(target)
-        sock.sendall(message.encode())
-
-
 def requester_gone(connection):
     """Whether the other end has closed the connection. A client sends one
     line and keeps its end open for the reply."""
@@ -1294,14 +1297,30 @@ def start_when_sim_ready(service, settings, stopped):
     return True
 
 
-def start_data_service():
-    """After a start-up that waited for its SIM: the data fallback, which
-    boot starts after sitd when it is enabled (it read "waiting for a SIM"
-    then and exited); it reads [data] enabled itself."""
-    unit = 'omamobile-sit-data.service'
+def screen_on_at_start(service):
+    """OMAMOBILE_SIT_SCREEN_ON_AT_START=1 (a device's drop-in): tell the
+    modem once that the screen is on. A modem that refuses it while there is
+    no SIM doesn't end the service; it is told after the late start-up."""
+    if os.environ.get('OMAMOBILE_SIT_SCREEN_ON_AT_START') != '1' or service.screen_on is not None:
+        return
     try:
-        if subprocess.run(['systemctl', 'is-enabled', '--quiet', unit], check=False).returncode == 0:
-            subprocess.run(['systemctl', 'start', '--no-block', unit], check=False)
+        service.dispatch(dict(action='screen-state', on=True))
+    except (OSError, RuntimeError, ValueError) as error:
+        if not service.sim_wait:
+            raise
+        print('Screen state not taken without a SIM; sent again once it is ready:', error, flush=True)
+
+
+def start_data_service():
+    """After a start-up that waited for its SIM: the data fallback, if it was
+    started while sitd waited (at boot, or by "data on") and left its mark.
+    Not is-enabled: a unit only a vendor link starts reads "disabled"."""
+    waited = paths.RUN / 'data-waiting'
+    if not waited.exists():
+        return
+    waited.unlink(missing_ok=True)
+    try:
+        subprocess.run(['systemctl', 'start', '--no-block', 'omamobile-sit-data.service'], check=False)
     except OSError as error:   # no systemctl (a test host): nothing to start
         print('Data fallback not started:', type(error).__name__, flush=True)
 
@@ -1422,9 +1441,8 @@ def main():
         # yes (off by default; the 7 Pro's device drop-in sets it since
         # MODEM-PLAN M6 passed there), which then follows the panel from here
         # on. Never set on the 7 Pro.
-        if args.bringup and os.environ.get('OMAMOBILE_SIT_SCREEN_ON_AT_START') == '1' \
-                and service.screen_on is None:
-            service.dispatch(dict(action='screen-state', on=True))
+        if args.bringup:
+            screen_on_at_start(service)
         next_cp_check = 0
         while not stopping:
             if service.sim_wait and not client.indications and not client.has_packet():
@@ -1438,6 +1456,7 @@ def main():
                 if start_when_sim_ready(service, settings, lambda: stopping):
                     notify('STATUS=registered')
                     print('Calls and SMS service ready', flush=True)
+                    screen_on_at_start(service)
                     start_data_service()
             else:
                 service.poll()

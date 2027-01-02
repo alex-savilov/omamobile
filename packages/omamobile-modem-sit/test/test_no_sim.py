@@ -290,6 +290,27 @@ class WaitForSimTests(unittest.TestCase):
         radio.assert_called_once_with(True)
 
 
+class ScreenOnAtStartTests(unittest.TestCase):
+    def tell(self, env='1', **fields):
+        service = Mock(screen_on=None, sim_wait=False)
+        service.configure_mock(**fields)
+        with patch.dict(app_service.os.environ, {'OMAMOBILE_SIT_SCREEN_ON_AT_START': env}), \
+             patch('builtins.print'):
+            app_service.screen_on_at_start(service)
+        return service.dispatch
+
+    def test_told_once_and_only_where_the_device_asks(self):
+        self.tell().assert_called_once_with(dict(action='screen-state', on=True))
+        self.tell(env='').assert_not_called()
+        self.tell(screen_on=True).assert_not_called()
+
+    def test_a_refusal_without_a_sim_does_not_end_the_service(self):
+        for error in (ModemError(2, b''), TimeoutError('SIT')):
+            self.tell(sim_wait=True, **{'dispatch.side_effect': error}).assert_called_once()
+            with self.assertRaises(type(error)):
+                self.tell(**{'dispatch.side_effect': error})
+
+
 class BufferedPacketTests(unittest.TestCase):
     """The idle sleep is skipped when a whole packet is already buffered (two
     indications in one read), and kept for a partial one."""
@@ -319,22 +340,24 @@ class DataServiceTests(unittest.TestCase):
             state.write_text('[]')
             self.assertFalse(data_network.waiting_for_sim(state))
 
-    def test_started_after_a_late_startup_only_when_enabled(self):
-        calls = []
-
-        def run(args, check=False):
-            calls.append(args)
-            return Mock(returncode=1 if 'is-enabled' in args else 0)
-        with patch.object(app_service.subprocess, 'run', side_effect=run):
+    def test_started_after_a_late_startup_only_when_it_was_waiting(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(paths, 'RUN', Path(temp)), \
+             patch.object(app_service.subprocess, 'run') as run:
             app_service.start_data_service()
-        self.assertEqual(calls, [['systemctl', 'is-enabled', '--quiet', 'omamobile-sit-data.service']])
-        calls.clear()
-        with patch.object(app_service.subprocess, 'run',
-                          side_effect=lambda args, check=False: calls.append(args) or Mock(returncode=0)):
+            run.assert_not_called()
+            (Path(temp) / 'state.json').write_text(json.dumps(dict(modem=dict(waiting_for_sim=True))))
+            with patch.object(data_network, 'clear_stale'), patch.object(data_network, 'switched_off', return_value=False), \
+                 patch('builtins.print'):
+                data_network.main()
             app_service.start_data_service()
-        self.assertEqual(calls[-1], ['systemctl', 'start', '--no-block', 'omamobile-sit-data.service'])
-        with patch.object(app_service.subprocess, 'run', side_effect=FileNotFoundError), patch('builtins.print'):
+            run.assert_called_once_with(
+                ['systemctl', 'start', '--no-block', 'omamobile-sit-data.service'], check=False)
             app_service.start_data_service()
+            run.assert_called_once()
+            (Path(temp) / 'data-waiting').touch()
+            run.side_effect = FileNotFoundError
+            with patch('builtins.print'):
+                app_service.start_data_service()
 
 
 if __name__ == '__main__':

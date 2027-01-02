@@ -78,7 +78,16 @@ checks the CP helper's parsers on made-up inputs.
 
 What registered this phone model, kept as is:
 
-1. Wait (`sim_timeout`, 120 s) for GET_SIM_STATUS to show the USIM
+1. `sim_slot` (default `modem`: nothing is sent; a device file can set
+   another): with `auto`, GET_SLOT_STATUS, then, when needed,
+   SET_LOGICAL_TO_PHYSICAL_SLOT_MAPPING so this stack (`umts_ipc0`,
+   logical slot 0) uses the tray when it holds a card, else the eSIM
+   (physical slot 0) when a profile is enabled on it. `tray` or `esim`
+   forces one. Only card states and the mapping are read or logged. If no
+   card shows up 10 s into the next step, the slots are checked once more,
+   unless a mapping got no answer within 30 s. No mapping is sent while
+   `omamobile-esim` holds the eSIM's stack.
+   Wait (`sim_timeout`, 120 s) for GET_SIM_STATUS to show the USIM
    application READY (type 2, state 5). Only card and application
    type/state are logged.
 2. `AT+CFUN=0`; SET_INITIAL_ATTACH_APN with the APN; SET_DATA_PROFILE
@@ -102,14 +111,14 @@ data only (status `ims: failed`; calls and SMS refused until a later
 registration indication), unless `ims_required = yes`.
 
 No SIM by `sim_timeout` (an empty tray, or an eUICC on sitd's stack with
-no profile enabled) is no failure (0.3.71): `sim_timeout` then only ends
+no profile enabled) is no failure (0.3.75): `sim_timeout` then only ends
 step 1's wait, and sitd logs one line, tells systemd it is ready
 ("waiting for a SIM"), serves status (`sim: absent`, `waiting_for_sim:
 true`) and refuses dial, SMS and radio requests. It reads GET_SIM_STATUS
 every 30 s, and at once on IND_SIM_STATUS_CHANGED, without logging the
 replies, and sleeps up to 2 s at a time between; once the USIM is READY it
 runs the start-up above, as at boot, without a restart (and then starts
-the data fallback, which exits while sitd waits, if it is enabled). A
+the data fallback, if it was started and exited while sitd waited). A
 PIN-, PUK- or network-locked card found while waiting is logged once with
 its advice, which the refused requests then give; sitd keeps waiting. Only
 sitd's own stack (`umts_ipc0`, logical slot 0) is watched: an eSIM profile
@@ -166,8 +175,8 @@ clients wait, and the CLI and mmd give up after 25 s.
 | Warm CP restart | None: about one fresh start in twenty crashed during registration on this phone model; the crash is recorded and the phone needs a reboot |
 | Carrier values | The IMS hidden-menu items and IMS PDN layout are the ones that registered on a T-Mobile-network MVNO; other carriers may need different values |
 | Suspend with the modem on | Not handled (CPIF's suspend refusal, the pull on cp2ap-wakeup, the receive-ring check after link wake: MODEM-PLAN 6) |
-| SIM PIN entry, the eSIM | None: take the PIN lock off in another phone; the RIL speaks only to the physical slot (`umts_ipc0`; `umts_ipc1` is the eSIM's) |
-| The eSIM's profiles | `omamobile-esim` (lpac through SIT logical channels to the ISD-R) downloads, enables (with lpac's refresh flag the modem sees the USIM at once), disables and deletes profiles and sends their notifications ([NOTES](NOTES.md) 2026-12-07, with a test profile). A profile gives service only once sitd's stack carries the eUICC (the slot mapping) |
+| SIM PIN entry | None: take the PIN lock off in another phone |
+| The eSIM's profiles | `omamobile-esim` (lpac through SIT logical channels to the ISD-R) downloads, enables (with lpac's refresh flag the modem sees the USIM at once), disables and deletes profiles and sends their notifications ([NOTES](NOTES.md) 2026-12-07, with a test profile). A profile gives service only once sitd's stack carries the eUICC (`sim_slot`, section 1.1) |
 
 ### 1.4 Which SIM for the first test
 
